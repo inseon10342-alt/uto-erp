@@ -1206,7 +1206,7 @@ const FORMS = {
     ['#입금 관리'], ['입금비고', 'text', 0, 'full'], ['기존수금', 'money'], ['기존미입금', 'money']],
   점검: [['#점검 대상'], ['계약id', 'contract', 1, 'full'], ['항목', 'text', 1], ['위치', 'text'], ['시기', 'text'],
     ['#일정'], ['예정일', 'date'], ['점검일', 'date'], ['작성완료일', 'date'], ['발송일', 'date'], ['#기타'], ['비고', 'area'], ['!보고서 상태는 따로 관리됩니다 — 작성 완료일: 보고서를 다 쓰고 저장한 날 (검토·발송 상태는 바뀌지 않음) · 검토: 보고서 검토 관리의 회신 결과 · 시공사 발송: 발송일. 보고서 기한(점검일 + 30일)은 자동 계산됩니다.']],
-  청구: [['#세금계산서'], ['계약id', 'contract', 1, 'full'], ['발행일', 'date'], ['청구액', 'money'], ['품명', 'text', 0, 'full'], ['#입금'], ['입금일', 'date'], ['입금자', 'text'], ['#기타'], ['연결점검', 'text'], ['계약외', 'money'], ['할증', 'money'], ['비고', 'area'], ['분할입금', 'text', 0, 'full'], ['!수금액 · 공급가 · 부가세는 엑셀과 같이 청구액과 입금일로 자동 계산됩니다.']],
+  청구: [['#세금계산서'], ['계약id', 'contract', 1, 'full'], ['발행일', 'date'], ['승인번호', 'text'], ['청구액', 'money'], ['품명', 'text', 0, 'full'], ['#입금'], ['입금일', 'date'], ['입금자', 'text'], ['#기타'], ['연결점검', 'text'], ['계약외', 'money'], ['할증', 'money'], ['비고', 'area'], ['분할입금', 'text', 0, 'full'], ['!수금액 · 공급가 · 부가세는 엑셀과 같이 청구액과 입금일로 자동 계산됩니다.']],
   종합: [['#대상 (용역 완료 계약)'], ['계약id', 'contract', 1, 'full'], ['#요청'], ['요청일', 'date', 1], ['요청자', 'text'], ['#진행'], ['상태', 'sel:미작성,작성 중,제출 완료'], ['작성일', 'date'], ['제출일', 'date'], ['#기타'], ['비고', 'area'], ['!종합보고서는 계약마다 1회이며, 정기점검 보고서(작성·검토·시공사 발송)와 따로 관리됩니다. 제출처는 그 계약의 시공사로 자동 기록됩니다. 제출일을 넣으면 「제출 완료」, 작성일만 넣으면 「작성 중」으로 맞춰집니다.']],
   자료요청: [['#요청'], ['현장id', 'site', 1, 'full'], ['요청일', 'date', 1], ['방법', 'sel:전화,문자,이메일,카톡,방문,기타'], ['담당자', 'text'], ['항목', 'text'], ['구분', 'sel:,점검 전 요청,점검 후 요청,추가 요청,보완 요청,재요청'], ['원요청', 'text'], ['기한', 'date'], ['자료', 'area'],
     ['#수신'], ['수신일', 'date'], ['상태', 'sel:요청중,일부수신,수신완료,보완요청,회신대기,취소'], ['검토', 'area'], ['비고', 'area']],
@@ -1268,6 +1268,10 @@ async function openForm(t, row, onSaved) {
   const m = modal(`${row.id ? '수정' : '새로 등록'} · ${{ 청구: '청구(계산서)', 연락: '연락기록', 검토: '보고서 검토', 일지: '업무일지', 택배: '택배 발송', 외주: '외주', 단가: '회차별 단가' }[t] || t}`, `<p class="req"><b>*</b> 표시는 꼭 입력하는 항목입니다.</p><form class="fg" id="ff">${f.map(field).join('')}</form>`,
     `${row.id && t !== '계약' && t !== '청구' || row.id && can('관리자') ? `<button class="btn dan" id="fdel" type="button">삭제</button>` : ''}${t === '청구' && row.id && row.발행일 && can('관리자') ? '<button class="btn" id="freiss" type="button">취소·재발행</button>' : ''}<span class="msg" id="fmsg"></span><button class="btn" data-close>취소</button><button class="btn pri" id="fsave">저장</button>`, t === '계약');
   bindCpick(m, L);
+  if (t === '청구' && $('[name="승인번호"]', m)) { // 홈택스 승인번호: 붙여 넣으면 숫자 24자리를 8-8-8로 맞춤 (서버도 같은 형식·중복 확인)
+    const ap = $('[name="승인번호"]', m); ap.placeholder = '20261130-41000000-12345678'; ap.inputMode = 'numeric'; ap.maxLength = 30;
+    ap.onchange = ap.onblur = () => { const dg = ap.value.replace(/\D/g, ''); if (dg.length === 24) ap.value = `${dg.slice(0, 8)}-${dg.slice(8, 16)}-${dg.slice(16)}`; };
+  }
   if (t === '점검' && !row.id) { // 새 점검 등록: 고른 용역의 잔여 점검(점검일 없는 회차)을 골라 그 회차에 일정 입력 · 목록에 없으면 점검항목 직접 입력
     const cs = $('[name="계약id"]', m), itIn = $('[name="항목"]', m), box = document.createElement('div');
     box.className = 'rmn'; cs.closest('label').after(box);
@@ -1381,17 +1385,18 @@ function sealPrep(file) {
 }
 function reissue(b, done) {
   const d = modal('세금계산서 취소·재발행', `<p class="sub" style="margin:0 0 10px">${esc(b.품명 || '')} · 원래 발행일 ${esc(b.발행일)} · ${won(b.청구액)}원<br>새 청구 건을 만들지 않고 이 건의 발행일·금액을 바꿉니다. 원래 발행일과 금액은 비고에 자동으로 남습니다.<br>공급가·부가세, 계약 수금·잔여, 입금 대기 경과일, 월별 매출, 엑셀 수금대장은 새 발행일·금액으로 함께 바뀝니다.${b.입금일 ? `<br><b style="color:var(--bad)">이미 입금된 건(${esc(b.입금일)})입니다 · 금액을 바꾸면 수금액도 새 금액으로 바뀝니다.</b>` : (b.분할입금 ? '<br>분할 입금 기록은 그대로 두고 남은 금액만 새 금액 기준으로 다시 계산됩니다.' : '')}</p>
-    <div class="fg"><label><span>재발행일 <b>*</b></span><input class="inp" type="date" id="riD" value="${today()}"></label><label><span>청구액 (VAT 포함)</span><input class="inp" id="riA" inputmode="numeric" value="${won(b.청구액)}"></label><label class="full"><span>사유</span><input class="inp" id="riW" placeholder="예: 공급받는자 변경, 금액 정정"></label></div>`,
+    <div class="fg"><label><span>재발행일 <b>*</b></span><input class="inp" type="date" id="riD" value="${today()}"></label><label><span>청구액 (VAT 포함)</span><input class="inp" id="riA" inputmode="numeric" value="${won(b.청구액)}"></label><label class="full"><span>새 승인번호 <small class="sub">(홈택스에서 받은 번호 · 나중에 넣어도 됨)</small></span><input class="inp" id="riN" inputmode="numeric" placeholder="20261130-41000000-12345678"></label><label class="full"><span>사유</span><input class="inp" id="riW" placeholder="예: 공급받는자 변경, 금액 정정"></label></div>`,
     '<span class="msg" id="riM"></span><button class="btn" data-close>취소</button><button class="btn pri" id="riOk">재발행 저장</button>');
   $('#riA', d).oninput = (e) => { const v = e.target.value.replace(/[^\d]/g, ''); e.target.value = v ? won(+v) : ''; };
   $('#riOk', d).onclick = async () => {
     const nd = $('#riD', d).value, amt = +$('#riA', d).value.replace(/[^\d]/g, ''), why = $('#riW', d).value.trim();
     if (!nd) { $('#riM', d).textContent = '재발행일을 입력하세요'; return; }
     if (!amt) { $('#riM', d).textContent = '청구액을 입력하세요'; return; }
-    const note = `[재발행 ${nd}] ${b.발행일} 발행분(${won(b.청구액)}원) 취소${amt !== b.청구액 ? ` → ${won(amt)}원` : ''}${why ? ' · 사유: ' + why : ''}`;
+    const note = `[재발행 ${nd}] ${b.발행일} 발행분(${won(b.청구액)}원${b.승인번호 ? ' · 승인번호 ' + b.승인번호 : ''}) 취소${amt !== b.청구액 ? ` → ${won(amt)}원` : ''}${why ? ' · 사유: ' + why : ''}`;
+    const nap = $('#riN', d).value.replace(/\D/g, ''); if (nap && nap.length !== 24) { $('#riM', d).textContent = '승인번호는 숫자 24자리입니다'; return; }
     const btn = $('#riOk', d); btn.disabled = true;
     try {
-      await api('save', { t: '청구', row: { id: b.id, 발행일: nd, 청구액: amt, 비고: b.비고 ? note + '\n' + b.비고 : note }, ver: b.버전 });
+      await api('save', { t: '청구', row: { id: b.id, 발행일: nd, 청구액: amt, 승인번호: nap, 비고: b.비고 ? note + '\n' + b.비고 : note }, ver: b.버전 }); // 원래 승인번호는 비고로, 새 번호(없으면 빈칸)로 바꿈
       d.remove(); invalidate(); toast('재발행으로 정리했습니다 · 원래 발행일은 비고에 남겼습니다'); done && done();
     } catch (e) { btn.disabled = false; $('#riM', d).textContent = e.message; }
   };
@@ -2496,10 +2501,10 @@ PAGES.invoices = async (m) => {
   const st = S.invF = S.invF || { y: '', s: '', q: '' };
   const ys = [...new Set(r.invoices.map((b) => b.연도).filter(Boolean))].sort().reverse();
   const draw = () => {
-    const rows = r.invoices.filter((b) => (!st.y || b.연도 === st.y) && (!st.s || (st.s === '입금 대기' ? b.미입금 > 0 : st.s === '입금 완료' ? !!b.입금일 : !b.발행일)) && (!st.q || norm(b.현장명 + b.품명 + b.발주처 + b.입금자 + (/^\[재발행/m.test(b.비고 || '') ? '재발행' : '')).includes(norm(st.q))));
+    const rows = r.invoices.filter((b) => (!st.y || b.연도 === st.y) && (!st.s || (st.s === '입금 대기' ? b.미입금 > 0 : st.s === '입금 완료' ? !!b.입금일 : !b.발행일)) && (!st.q || norm(b.현장명 + b.품명 + b.발주처 + b.입금자 + (/^\[재발행/m.test(b.비고 || '') ? '재발행' : '')).includes(norm(st.q)) || (/\d{4}/.test(st.q) && String(b.승인번호 || '').replace(/\D/g, '').includes(String(st.q).replace(/\D/g, '')))));
     S._invRows = rows;
     const sum = rows.reduce((a, b) => [a[0] + b.청구액, a[1] + b.수금액, a[2] + b.미입금], [0, 0, 0]);
-    $('#tb').innerHTML = rows.map((b) => `<tr><td class="tc" style="min-width:220px"><div class="t1" title="${esc(b.현장명)}"><a href="#" data-site="${esc(b.현장id)}">${esc(b.현장명)}</a></div><div class="t2" title="${esc(b.품명 + (b.발주처 ? ' · ' + b.발주처 : ''))}">${/^\[재발행/m.test(b.비고 || '') ? '<span class="tag w" title="취소 후 재발행한 건 (원래 발행일은 비고)">재발행</span> ' : ''}${esc(b.품명)}${b.발주처 ? ' · ' + esc(b.발주처) : ''}</div>${stmtCell(b)}</td><td class="date sub">${esc(b.발행일 || '—')}</td><td class="num">${won(b.청구액)}</td><td class="date sub">${esc(b.입금일 || '—')}</td><td class="num">${won(b.수금액)}</td><td class="num">${b.미입금 ? won(b.미입금) : '<span class="muted">—</span>'}</td><td class="c">${b.미입금 ? `<span class="tag ${b.경과 > 30 ? 'r' : 'w'}">입금 대기 ${b.경과}일</span>` : b.발행일 ? '<span class="tag g">입금 완료</span>' : '<span class="tag">발행 없음</span>'}</td><td class="act">${editBtn('청구', '수정', 'sm', `data-eb="${esc(b.id)}"`)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">없음</td></tr>';
+    $('#tb').innerHTML = rows.map((b) => `<tr><td class="tc" style="min-width:220px"><div class="t1" title="${esc(b.현장명)}"><a href="#" data-site="${esc(b.현장id)}">${esc(b.현장명)}</a></div><div class="t2" title="${esc(b.품명 + (b.발주처 ? ' · ' + b.발주처 : ''))}">${/^\[재발행/m.test(b.비고 || '') ? '<span class="tag w" title="취소 후 재발행한 건 (원래 발행일은 비고)">재발행</span> ' : ''}${esc(b.품명)}${b.발주처 ? ' · ' + esc(b.발주처) : ''}</div>${stmtCell(b)}</td><td class="date sub"${b.승인번호 ? ` title="승인번호 ${esc(b.승인번호)}"` : ''}>${esc(b.발행일 || '—')}${b.승인번호 ? '<div class="sub" style="font-size:10.5px">승인 …' + esc(String(b.승인번호).slice(-8)) + '</div>' : ''}</td><td class="num">${won(b.청구액)}</td><td class="date sub">${esc(b.입금일 || '—')}</td><td class="num">${won(b.수금액)}</td><td class="num">${b.미입금 ? won(b.미입금) : '<span class="muted">—</span>'}</td><td class="c">${b.미입금 ? `<span class="tag ${b.경과 > 30 ? 'r' : 'w'}">입금 대기 ${b.경과}일</span>` : b.발행일 ? '<span class="tag g">입금 완료</span>' : '<span class="tag">발행 없음</span>'}</td><td class="act">${editBtn('청구', '수정', 'sm', `data-eb="${esc(b.id)}"`)}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">없음</td></tr>';
     $('#tf').innerHTML = `<tr><td>합계 ${rows.length}건</td><td></td><td class="num">${won(sum[0])}</td><td></td><td class="num">${won(sum[1])}</td><td class="num">${won(sum[2])}</td><td colspan="2"></td></tr>`;
     bindCommon($('#tb'));
     $$('[data-sdoc]', m).forEach((a) => (a.onclick = (e) => { e.preventDefault(); go('statement', { doc: a.dataset.sdoc }); }));
@@ -2510,7 +2515,7 @@ PAGES.invoices = async (m) => {
   ${noBill.length ? `<section class="panel mt nobill" style="margin-bottom:10px"><div class="ph"><h2>세금계산서 미등록 거래명세서</h2><span class="sub">${noBill.length}건 · 명세서는 발행했지만 세금계산서를 아직 등록하지 않음</span></div><div class="tbox"><table class="mini"><thead><tr><th>명세서</th><th>현장</th><th class="date">일자</th><th class="num">합계</th><th></th></tr></thead><tbody>${noBill.map((d) => { let bb = {}; try { bb = JSON.parse(d.내용 || '{}'); } catch (e) {} return `<tr><td><a href="#" data-sdoc="${esc(d.id)}">${esc(d.번호)}</a></td><td>${esc(bb.현장명 || '')}</td><td class="date sub">${esc(d.일자)}</td><td class="num">${won(d.합계)}</td><td class="act">${canEdit('청구') ? `<button class="btn sm pri" data-regb="${esc(d.id)}">세금계산서 등록</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div></section>` : ''}
   <div class="filters"><select class="inp" id="y"><option value="">전체 연도</option>${ys.map((y) => `<option ${st.y === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
   <div class="seg">${['', '입금 대기', '입금 완료', '발행 없음'].map((x) => `<button data-s="${x}" class="${st.s === x ? 'on' : ''}">${x || '전체'}</button>`).join('')}</div>
-  <input class="inp" id="q" type="search" placeholder="현장·품명·발주처" value="${esc(st.q)}" style="width:220px"><span class="sub">금액은 VAT 포함</span></div>
+  <input class="inp" id="q" type="search" placeholder="현장·품명·발주처·승인번호" value="${esc(st.q)}" style="width:220px"><span class="sub">금액은 VAT 포함</span></div>
   <section class="panel tbox mt"><table><thead><tr><th>현장 · 품명</th><th class="date">발행일</th><th class="num">청구액</th><th class="date">입금일</th><th class="num">수금액</th><th class="num">미입금</th><th class="c">상태</th><th class="act"></th></tr></thead><tbody id="tb"></tbody><tfoot id="tf"></tfoot></table></section>`;
   draw();
   $$('[data-regb]', m).forEach((b) => (b.onclick = () => go('statement', { doc: b.dataset.regb, mkbill: 1 })));
@@ -3156,7 +3161,7 @@ PAGES.payments = async (m) => {
   const T = today(), Y = T.slice(0, 4), LATE = 30, ed = canEdit('청구');
   const st = S.pyF = S.pyF || { tab: '예정', sel: null, y: Y, q: '' };
   const C = {}; r.contracts.forEach((c) => { C[c.id] = c; });
-  const qq = norm(st.q), hit = (b) => !qq || norm(b.현장명 + b.품명 + b.입금자 + b.발주처 + (b.입금처 || '')).includes(qq);
+  const qq = norm(st.q), hit = (b) => !qq || norm(b.현장명 + b.품명 + b.입금자 + b.발주처 + (b.입금처 || '')).includes(qq) || (/\d{4}/.test(st.q) && String(b.승인번호 || '').replace(/\D/g, '').includes(String(st.q).replace(/\D/g, '')));
   const wait = r.invoices.filter((b) => b.미입금 > 0).sort((a, b) => b.경과 - a.경과);
   const paid = r.invoices.filter((b) => b.입금일 && b.수금액 > 0);
   const paidY = paid.filter((b) => String(b.입금일).slice(0, 4) === st.y);
@@ -3364,7 +3369,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-11-30a';
+const APP_VERSION = '2026-11-30b';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
