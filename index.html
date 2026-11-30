@@ -3240,9 +3240,10 @@ PAGES.reviews = async (m) => {
   let side = `<div class="empty" style="padding:40px 16px">카드를 고르면 그 보고서의<br>회차별 검토 이력이 여기에 나옵니다.</div>`;
   if (selR) {
     const ev = []; selR.g.forEach((x) => {
-      ev.push({ d: `${x.요청일} · ${x.회차 || '?'}회차 검토 요청`, c: 't', h: `${esc(x.검토자 || '검토자 미정')}${x.제목 ? ` <span class="sub">· ${esc(x.제목)}</span>` : ''}` });
+      ev.push({ d: `${x.요청일} · ${x.회차 || '?'}회차 검토 요청`, c: 't', tag: ed ? `<button class="btn sm ghost" data-rvx="${esc(x.id)}" title="이 회차의 요청일·회신일·결과 고치기">수정</button>` : '', h: `${esc(x.검토자 || '검토자 미정')}${x.제목 ? ` <span class="sub">· ${esc(x.제목)}</span>` : ''}` });
       if (x.회신일 || x.상태 !== '검토중') ev.push({ d: `${x.회신일 || '회신일 없음'} · 회신`, c: x.상태 === '검토완료' ? 'g' : x.상태 === '수정요청' ? 'w' : '', tag: `<span class="tag ${x.상태 === '검토완료' ? 'g' : x.상태 === '수정요청' ? 'w' : 't'}">${esc(x.상태 || '검토중')}</span>${x.소요 != null ? ` <span class="sub">${x.소요}일</span>` : ''}`, h: `${x.의견 ? `<div class="pre">${esc(x.의견)}</div>` : ''}${x.조치 ? `<div class="sub pre">조치: ${esc(x.조치)}</div>` : ''}${x.재발송일 ? `<div class="sub">재발송 ${esc(x.재발송일)}</div>` : ''}` });
     });
+    if (selR.stt === '발송' && selR.sd && selR.sd.발송일) ev.push({ d: `${selR.sd.발송일} · 시공사 발송`, c: 'g', tag: ed ? '<button class="btn sm ghost" id="rvSendEd" title="시공사 발송일 고치기">수정</button>' : '', h: '' });
     const L = selR.last;
     side = `<div class="ph"><h2>${esc(selR.현장명)} · ${esc(nmI(selR.항목, selR.계약id))}</h2></div><div class="sec">
       <div class="rvst">${RV_COLS.slice(1).map(([k, n, , c]) => `<span class="${selR.stt === k ? 'on ' + c : ''}">${n}</span>`).join('<i>›</i>')}</div>
@@ -3272,9 +3273,9 @@ PAGES.reviews = async (m) => {
     toast(done ? `${n}회차 검토 완료로 기록했습니다` : `${n}회차 검토 요청을 만들었습니다`); return true;
   };
   // 시공사 발송: 발송일을 고르는 작은 창(기본 오늘) → 점검 발송일(종합보고서는 제출일) 기록 → 점검 단계 「완료」 (택배 기록 창은 띄우지 않음 · 택배로 보낸 건은 「택배 발송」에서 따로 기록)
-  const rvSend = (rep) => {
-    const d = modal('시공사 발송', `<p class="sub" style="margin:0 0 10px">${esc(rep.현장명)} · <b>${esc(nmI(rep.항목, rep.계약id))}</b> · ${esc(rep.시공사 || '')}</p><div class="fg"><label><span>발송일 <b>*</b></span><input class="inp" type="date" id="sdD" value="${T}" max="${T}"></label></div>`,
-      '<span class="msg" id="sdM"></span><button class="btn" data-close>취소</button><button class="btn pri" id="sdOk">발송 기록</button>');
+  const rvSend = (rep, cur) => { // cur: 이미 기록한 발송일 고치기
+    const d = modal(cur ? '시공사 발송일 수정' : '시공사 발송', `<p class="sub" style="margin:0 0 10px">${esc(rep.현장명)} · <b>${esc(nmI(rep.항목, rep.계약id))}</b> · ${esc(rep.시공사 || '')}</p><div class="fg"><label><span>발송일 <b>*</b></span><input class="inp" type="date" id="sdD" value="${esc(cur || T)}" max="${T}"></label></div>`,
+      `<span class="msg" id="sdM"></span><button class="btn" data-close>취소</button><button class="btn pri" id="sdOk">${cur ? '저장' : '발송 기록'}</button>`);
     $('#sdOk', d).onclick = async () => { const dv = $('#sdD', d).value; if (!dv) { $('#sdM', d).textContent = '발송일을 고르세요'; return; } $('#sdOk', d).disabled = true; const ok = await rvSendSave(rep, dv); if (ok) d.remove(); else $('#sdOk', d).disabled = false; };
   };
   const rvSendSave = async (rep, day) => {
@@ -3313,6 +3314,8 @@ PAGES.reviews = async (m) => {
     const L = selR.last;
     if ($('#rvEdit')) $('#rvEdit').onclick = () => openForm('검토', L, reload);
     if ($('#rvSend')) $('#rvSend').onclick = () => rvSend(selR);
+    if ($('#rvSendEd')) $('#rvSendEd').onclick = () => rvSend(selR, selR.sd.발송일);
+    $$('[data-rvx]', m).forEach((b) => (b.onclick = () => { const r0 = selR.g.find((y) => y.id === b.dataset.rvx); if (r0) openForm('검토', r0, reload); }));
     if ($('#rvReply')) $('#rvReply').onclick = () => {
       const md2 = modal('검토 회신 기록', `<p style="margin:0 0 10px">${esc(selR.현장명)} · ${esc(nmI(selR.항목, selR.계약id))} · ${esc(L.회차)}회차 <span class="sub">(요청 ${esc(L.요청일)})</span></p><div class="fg"><label><span>결과</span><div class="seg full" id="rs">${['검토완료', '수정요청'].map((s, i) => `<button type="button" data-s="${s}" class="${i ? '' : 'on'}">${s === '검토완료' ? '검토 완료' : '수정 요청'}</button>`).join('')}</div></label><label><span>회신일</span><input class="inp" type="date" id="rd" value="${T}"></label><label class="full"><span>검토 내용 (상사 의견)</span><textarea class="inp" id="ro" rows="3"></textarea></label><label class="full"><span>수정사항 (조치 내용)</span><textarea class="inp" id="rj" rows="2"></textarea></label></div>`, '<span class="msg" id="rmsg"></span><button class="btn" data-close>취소</button><button class="btn pri" id="rok">저장</button>');
       let res = '검토완료'; $$('[data-s]', md2).forEach((b) => (b.onclick = () => { res = b.dataset.s; $$('[data-s]', md2).forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -3361,7 +3364,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-11-26d';
+const APP_VERSION = '2026-11-30a';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
