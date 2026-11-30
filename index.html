@@ -1269,7 +1269,7 @@ async function openForm(t, row, onSaved) {
     `${row.id && t !== '계약' && t !== '청구' || row.id && can('관리자') ? `<button class="btn dan" id="fdel" type="button">삭제</button>` : ''}${t === '청구' && row.id && row.발행일 && can('관리자') ? '<button class="btn" id="freiss" type="button">취소·재발행</button>' : ''}<span class="msg" id="fmsg"></span><button class="btn" data-close>취소</button><button class="btn pri" id="fsave">저장</button>`, t === '계약');
   bindCpick(m, L);
   if (t === '청구' && $('[name="승인번호"]', m)) { // 홈택스 승인번호: 붙여 넣으면 숫자 24자리를 8-8-8로 맞춤 (서버도 같은 형식·중복 확인)
-    const ap = $('[name="승인번호"]', m); ap.placeholder = '20261130-41000000-12345678'; ap.inputMode = 'numeric'; ap.maxLength = 30;
+    const ap = $('[name="승인번호"]', m); ap.placeholder = '홈택스 발행 후 입력 (없으면 비워 두기)'; ap.title = '홈택스 승인번호 숫자 24자리 · 예: 20261130-41000000-12345678'; ap.inputMode = 'numeric'; ap.maxLength = 30;
     ap.onchange = ap.onblur = () => { const dg = ap.value.replace(/\D/g, ''); if (dg.length === 24) ap.value = `${dg.slice(0, 8)}-${dg.slice(8, 16)}-${dg.slice(16)}`; };
   }
   if (t === '점검' && !row.id) { // 새 점검 등록: 고른 용역의 잔여 점검(점검일 없는 회차)을 골라 그 회차에 일정 입력 · 목록에 없으면 점검항목 직접 입력
@@ -1385,7 +1385,7 @@ function sealPrep(file) {
 }
 function reissue(b, done) {
   const d = modal('세금계산서 취소·재발행', `<p class="sub" style="margin:0 0 10px">${esc(b.품명 || '')} · 원래 발행일 ${esc(b.발행일)} · ${won(b.청구액)}원<br>새 청구 건을 만들지 않고 이 건의 발행일·금액을 바꿉니다. 원래 발행일과 금액은 비고에 자동으로 남습니다.<br>공급가·부가세, 계약 수금·잔여, 입금 대기 경과일, 월별 매출, 엑셀 수금대장은 새 발행일·금액으로 함께 바뀝니다.${b.입금일 ? `<br><b style="color:var(--bad)">이미 입금된 건(${esc(b.입금일)})입니다 · 금액을 바꾸면 수금액도 새 금액으로 바뀝니다.</b>` : (b.분할입금 ? '<br>분할 입금 기록은 그대로 두고 남은 금액만 새 금액 기준으로 다시 계산됩니다.' : '')}</p>
-    <div class="fg"><label><span>재발행일 <b>*</b></span><input class="inp" type="date" id="riD" value="${today()}"></label><label><span>청구액 (VAT 포함)</span><input class="inp" id="riA" inputmode="numeric" value="${won(b.청구액)}"></label><label class="full"><span>새 승인번호 <small class="sub">(홈택스에서 받은 번호 · 나중에 넣어도 됨)</small></span><input class="inp" id="riN" inputmode="numeric" placeholder="20261130-41000000-12345678"></label><label class="full"><span>사유</span><input class="inp" id="riW" placeholder="예: 공급받는자 변경, 금액 정정"></label></div>`,
+    <div class="fg"><label><span>재발행일 <b>*</b></span><input class="inp" type="date" id="riD" value="${today()}"></label><label><span>청구액 (VAT 포함)</span><input class="inp" id="riA" inputmode="numeric" value="${won(b.청구액)}"></label><label class="full"><span>새 승인번호 <small class="sub">(홈택스에서 받은 번호 · 나중에 넣어도 됨)</small></span><input class="inp" id="riN" inputmode="numeric" placeholder="홈택스 발행 후 입력 (없으면 비워 두기)" title="숫자 24자리 · 예: 20261130-41000000-12345678"></label><label class="full"><span>사유</span><input class="inp" id="riW" placeholder="예: 공급받는자 변경, 금액 정정"></label></div>`,
     '<span class="msg" id="riM"></span><button class="btn" data-close>취소</button><button class="btn pri" id="riOk">재발행 저장</button>');
   $('#riA', d).oninput = (e) => { const v = e.target.value.replace(/[^\d]/g, ''); e.target.value = v ? won(+v) : ''; };
   $('#riOk', d).onclick = async () => {
@@ -3369,7 +3369,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-11-30b';
+const APP_VERSION = '2026-11-30c';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
