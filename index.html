@@ -3245,7 +3245,7 @@ PAGES.reviews = async (m) => {
   let side = `<div class="empty" style="padding:40px 16px">카드를 고르면 그 보고서의<br>회차별 검토 이력이 여기에 나옵니다.</div>`;
   if (selR) {
     const ev = []; selR.g.forEach((x) => {
-      ev.push({ d: `${x.요청일} · ${x.회차 || '?'}회차 검토 요청`, c: 't', tag: ed ? `<button class="btn sm ghost" data-rvx="${esc(x.id)}" title="이 회차의 요청일·회신일·결과 고치기">수정</button>` : '', h: `${esc(x.검토자 || '검토자 미정')}${x.제목 ? ` <span class="sub">· ${esc(x.제목)}</span>` : ''}` });
+      ev.push({ d: `${x.요청일} · ${x.회차 || '?'}회차 검토 요청`, c: 't', tag: ed ? `<button class="btn sm ghost" data-rvx="${esc(x.id)}" title="이 회차의 요청일·회신일·결과 고치기">수정</button>${can('관리자') && x === selR.last ? `<button class="btn sm ghost" data-rvdel="${esc(x.id)}" title="잘못 누른 검토 요청 되돌리기 — 이 회차 기록을 지움 (1회차면 「검토 요청 전」으로)">요청 취소</button>` : ''}` : '', h: `${esc(x.검토자 || '검토자 미정')}${x.제목 ? ` <span class="sub">· ${esc(x.제목)}</span>` : ''}` });
       if (x.회신일 || x.상태 !== '검토중') ev.push({ d: `${x.회신일 || '회신일 없음'} · 회신`, c: x.상태 === '검토완료' ? 'g' : x.상태 === '수정요청' ? 'w' : '', tag: `<span class="tag ${x.상태 === '검토완료' ? 'g' : x.상태 === '수정요청' ? 'w' : 't'}">${esc(x.상태 || '검토중')}</span>${x.소요 != null ? ` <span class="sub">${x.소요}일</span>` : ''}`, h: `${x.의견 ? `<div class="pre">${esc(x.의견)}</div>` : ''}${x.조치 ? `<div class="sub pre">조치: ${esc(x.조치)}</div>` : ''}${x.재발송일 ? `<div class="sub">재발송 ${esc(x.재발송일)}</div>` : ''}` });
     });
     if (selR.stt === '발송' && selR.sd && selR.sd.발송일) ev.push({ d: `${selR.sd.발송일} · 시공사 발송`, c: 'g', tag: ed ? '<button class="btn sm ghost" id="rvSendEd" title="시공사 발송일 고치기">수정</button>' : '', h: '' });
@@ -3321,6 +3321,11 @@ PAGES.reviews = async (m) => {
     if ($('#rvSend')) $('#rvSend').onclick = () => rvSend(selR);
     if ($('#rvSendEd')) $('#rvSendEd').onclick = () => rvSend(selR, selR.sd.발송일);
     $$('[data-rvx]', m).forEach((b) => (b.onclick = () => { const r0 = selR.g.find((y) => y.id === b.dataset.rvx); if (r0) openForm('검토', r0, reload); }));
+    // 요청 취소: 마지막 회차 기록을 지움 → 1회차면 「검토 요청 전」, 2회차 이상이면 앞 회차 상태로 (변경이력에 남아 복구 가능 · 자동 업무일지도 함께 지움)
+    $$('[data-rvdel]', m).forEach((b) => (b.onclick = async () => { const r0 = selR.g.find((y) => y.id === b.dataset.rvdel); if (!r0) return;
+      const first = selR.g.length === 1;
+      if (!(await ask({ title: '검토 요청 취소', msg: `${selR.현장명}\n${nmI(r0.항목, r0.계약id)} · ${r0.회차 || '?'}회차 검토 요청을 취소합니다.\n${first ? '「검토 요청 전」으로 돌아갑니다.' : '앞 회차 상태로 돌아갑니다.'} (변경이력에 남아 복구할 수 있습니다)`, ok: '요청 취소', danger: true }))) return;
+      b.disabled = true; try { await api('del', { t: '검토', id: r0.id, ver: r0.버전 }); invalidate(); LK = null; if (first) st.sel = null; toast(first ? '검토 요청을 취소했습니다 · 「검토 요청 전」으로 돌아갔습니다' : '이 회차 검토 요청을 취소했습니다'); reload(); } catch (e) { b.disabled = false; toast(e.message, 1); } }));
     if ($('#rvReply')) $('#rvReply').onclick = () => {
       const md2 = modal('검토 회신 기록', `<p style="margin:0 0 10px">${esc(selR.현장명)} · ${esc(nmI(selR.항목, selR.계약id))} · ${esc(L.회차)}회차 <span class="sub">(요청 ${esc(L.요청일)})</span></p><div class="fg"><label><span>결과</span><div class="seg full" id="rs">${['검토완료', '수정요청'].map((s, i) => `<button type="button" data-s="${s}" class="${i ? '' : 'on'}">${s === '검토완료' ? '검토 완료' : '수정 요청'}</button>`).join('')}</div></label><label><span>회신일</span><input class="inp" type="date" id="rd" value="${T}"></label><label class="full"><span>검토 내용 (상사 의견)</span><textarea class="inp" id="ro" rows="3"></textarea></label><label class="full"><span>수정사항 (조치 내용)</span><textarea class="inp" id="rj" rows="2"></textarea></label></div>`, '<span class="msg" id="rmsg"></span><button class="btn" data-close>취소</button><button class="btn pri" id="rok">저장</button>');
       let res = '검토완료'; $$('[data-s]', md2).forEach((b) => (b.onclick = () => { res = b.dataset.s; $$('[data-s]', md2).forEach((x) => x.classList.toggle('on', x === b)); }));
@@ -3369,7 +3374,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-11-30c';
+const APP_VERSION = '2026-12-03a';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();

@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-11-30a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-03a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -531,7 +531,7 @@ function save_(who, t, row, ver, isDelete) {
     delete TBL_[t];
     if (['계약', '점검', '청구', '검토'].indexOf(t) >= 0) derive_(true);
     if (t === '계약' && !isDelete && next.상태지정 && next.상태 !== next.상태지정) { setSilent_('계약', next.id, { 상태: next.상태지정 }); next.상태 = next.상태지정; } // 웹이 원본일 때만 계산 (엑셀 수식과 같게)
-    try { jobApply_(who, t, next.id, jobEvents_(t, cur, isDelete ? null : next)); } catch (e) { console.warn('업무일지 자동 기록 실패: ' + e); } // 저장은 그대로 성공
+    try { if (isDelete) jobDrop_(who, t, next.id); else jobApply_(who, t, next.id, jobEvents_(t, cur, next)); } catch (e) { console.warn('업무일지 자동 기록 실패: ' + e); } // 저장은 그대로 성공 · 지운 줄의 자동 기록도 함께 지움
     return { row: next };
   } finally { lock.releaseLock(); }
 }
@@ -580,6 +580,13 @@ function jobWrite_(who, cur, ch, act) {
   if (cur) sh.getRange(cur._row, 1, 1, cols.length).setValues(vals); else sh.appendRow(vals[0]);
   log_(who, '일지', next.id, act, cur, next); delete TBL_['일지'];
   return next;
+}
+/** 원래 줄을 지우면 그 줄에서 생긴 자동 기록도 삭제 표시 (잘못 누른 검토 요청 등) · 되살리면 jobApply_로 다시 생김 */
+function jobDrop_(who, t, id) {
+  if (JOB_AUTO.indexOf(t) < 0) return 0;
+  const pre = jobMark_(t, id, ''); let n = 0;
+  rows_('일지').filter((j) => j.삭제 !== 'Y' && String(j.비고 || '').indexOf(pre) === 0).forEach((j) => { jobWrite_(who, j, {}, '삭제'); n++; });
+  return n;
 }
 function jobApply_(who, t, id, evs) {
   if (!evs || !evs.length) return 0;
@@ -1917,6 +1924,7 @@ function undel_(who, a) {
     next.버전 = cur.버전 + 1; next.수정일 = fmtT_(new Date()); next.수정자 = who.user.email;
     sh.getRange(cur._row, 1, 1, cols.length).setValues([cols.map((c) => (next[c] == null ? '' : next[c]))]);
     log_(who, t, next.id, '복구', cur, next);
+    try { jobApply_(who, t, next.id, jobEvents_(t, null, next)); } catch (e) { console.warn('업무일지 자동 기록 실패: ' + e); }
     delete TBL_[t]; derive_(true);
     return { row: next };
   } finally { lock.releaseLock(); }
