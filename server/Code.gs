@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-03a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-06a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -364,6 +364,7 @@ const ACTIONS = {
   memoDel: (who, a) => memoSave_(who, { id: a.id, 삭제: 'Y' }),
   outsource: () => cached_('outsource', outsourceList_),
   report: () => cached_('report', report_),
+  bizData: () => cached_('bizData', bizData_),
   partners: () => cached_('partners', () => ({ partners: partnersList_() })),
   partner: (who, a) => cached_('partner:' + a.id, () => partnerDetail_(a.id)),
   docs: (who, a) => ({ docs: live_('문서').filter((d) => !a.종류 || d.종류 === a.종류).sort((x, y) => String(y.일자).localeCompare(String(x.일자))).map(clean_) }),
@@ -871,6 +872,18 @@ function report_() {
       대기: a.대기, 수금: paid, 올해수금: a.올해, 이전수금: paid - a.올해, 상태: c.상태 || '진행중', 잔여: c.계약금 ? goal - paid : 0, 종합보고서: c.종합보고서금액, 기성율: goal ? paid / goal : 0, 미수금: c.미수금, 비고: c.비고, 계약외: a.계약외 };
   });
   return { year: Y, rows };
+}
+/** 업무보고서(A4) 원자료: 계약 목록(계약 화면과 같은 계산) · 점검 회차 · 세금계산서 · 단가 · 종합보고서 — 집계는 화면에서 거래명세서와 같은 기준으로 */
+function bizData_() {
+  const pick = (r, ks) => { const o = {}; ks.forEach((k) => { o[k] = r[k] == null ? '' : r[k]; }); return o; };
+  return {
+    today: today_(),
+    contracts: contractList_().map((c) => pick(c, ['id', '연도', '현장id', '현장명', '계약명', '상태', '시공사', '입금처', '공급가', '부가세', '계약금', '이월수금', 'VAT기준', '종합보고서구분', '종합보고서금액'])),
+    items: live_('점검').map((x) => pick(x, ['id', '계약id', '항목', '점검일', '예정일'])),
+    bills: live_('청구').map((b) => Object.assign(pick(b, ['id', '계약id', '발행일', '품명', '청구액', '공급가', '부가세', '입금일', '수금액', '연결점검', '계약외', '할증']), { 부분입금: b.입금일 ? 0 : partsSum_(b.분할입금) })), // 부분입금: 입금 관리와 같은 계산
+    prices: live_('단가').map((u) => pick(u, ['계약id', '항목', '단가'])),
+    finals: live_('종합').map((f) => pick(f, ['계약id', '상태', '제출일', '작성일'])),
+  };
 }
 function dash_() {
   const T = today_(), sites = sitesList_(), m = money_();

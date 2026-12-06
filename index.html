@@ -652,6 +652,26 @@ h3.tsub{margin:0;padding:12px 14px 6px;font-size:12.5px;font-weight:700}h3.tsub 
   body.print-report .rpbars{max-height:none;overflow:visible}
   body.print-report .panel{break-inside:avoid}
 }
+/* 업무보고서 A4 (화면에서도 종이 크기 그대로 · 인쇄는 이 한 장만) */
+.a4wrap{overflow:auto;padding:8px 0 24px;background:var(--bg2,#eef1f5)}
+.a4{width:210mm;min-height:297mm;margin:0 auto;padding:13mm 15mm 10mm;box-sizing:border-box;background:#fff;color:#1a1a1a;box-shadow:0 1px 6px rgba(0,0,0,.12);font-size:9.6pt;line-height:1.42;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+.a4 header{text-align:center;padding-bottom:6px;border-bottom:3px double #333}
+.a4 .co{font-size:9.5pt;color:#444;letter-spacing:.06em}.a4 h1{font-size:21pt;margin:3px 0 0;letter-spacing:.32em;font-weight:800;padding-left:.32em}
+.a4 .ov{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:8.8pt}.a4 .ov th,.a4 .ov td{border:1px solid #8a8a8a;padding:3px 8px;text-align:left}.a4 .ov th{background:#efefef;font-weight:600;width:22mm;white-space:nowrap;text-align:center}
+.a4 .kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:0;border:1px solid #8a8a8a}
+.a4 .k{padding:7px 11px;border-right:1px solid #bdbdbd;border-bottom:1px solid #bdbdbd;display:flex;flex-direction:column}.a4 .k:nth-child(2n){border-right:0}.a4 .k:nth-child(n+3){border-bottom:0}
+.a4 .k .lb{font-size:8.4pt;color:#444;font-weight:600}.a4 .k b{font-size:16.5pt;font-weight:800;letter-spacing:-.01em;margin:1px 0}.a4 .k b small{font-size:10pt;margin-left:2px}.a4 .k .sb{font-size:8pt;color:#5c5c5c}
+.a4 .k.hl{background:#f4f4f4}
+.a4 .pay{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0 2px}.a4 .pl{display:flex;align-items:baseline;gap:6px}.a4 .pl .lb{font-size:8.4pt;color:#444}.a4 .pl b{font-size:11pt}.a4 .pl .sb{font-size:8pt;color:#5c5c5c}
+.a4 .pbar{height:7px;background:#dcdcdc;border:1px solid #bdbdbd;overflow:hidden}.a4 .pbar i{display:block;height:100%;background:#5a5a5a}
+.a4 .note1{font-size:7.8pt;color:#444;margin-top:2px}
+.a4 .blk{margin-top:8px}.a4 h2{font-size:10.5pt;margin:8px 0 5px;font-weight:700}.a4 h2 span{font-size:8pt;color:#5c5c5c;font-weight:400;margin-left:6px}
+.a4 td,.a4 th{height:auto}.a4 .t.mtbl th,.a4 .t.mtbl td{text-align:center;padding:3px 2px}.a4 .t.mtbl th:first-child,.a4 .t.mtbl td:first-child{text-align:left;padding-left:6px;width:18mm}
+.a4 .t{width:100%;border-collapse:collapse;font-size:8.2pt;border-top:1.5px solid #333;border-bottom:1.5px solid #333}.a4 .t th{background:#efefef;border-bottom:1px solid #8a8a8a;padding:4px 5px;text-align:left;font-weight:600;white-space:nowrap}
+.a4 .t td{border-bottom:1px solid #dedede;padding:2.5px 5px;vertical-align:top}.a4 .t .nm,.a4 .t td>.s{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}.a4 .t .n{text-align:right;white-space:nowrap}.a4 .t .b{font-weight:700}.a4 .t .nm{font-weight:600}.a4 .t .s{font-size:7.2pt;color:#666}
+.a4 .t tfoot td{border-top:1px solid #333;border-bottom:0;font-weight:700;padding-top:4px;background:#f4f4f4}.a4 .t tr.rest td{color:#5c5c5c}
+.a4 footer{margin-top:auto;padding-top:7px;border-top:1px solid #8a8a8a;display:flex;gap:10px;justify-content:space-between;font-size:7.3pt;color:#5c5c5c}.a4 footer .chk{white-space:nowrap;font-weight:700;color:#333}.a4 footer .bad{color:#b3261e}
+@media print{body.print-a4 *{visibility:hidden!important}body.print-a4 #a4,body.print-a4 #a4 *{visibility:visible!important}body.print-a4 #a4{position:fixed;left:0;top:0;box-shadow:none;margin:0;width:210mm;height:297mm;min-height:0;overflow:hidden}body.print-a4 .a4wrap{background:none}body.print-a4{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 /* 1115g: 회차별 단가 · 외주 · 실적 */
 .kpi4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line2)}
 .kpi4 div{padding:7px 10px;border-left:1px solid var(--line2);min-width:0}.kpi4 div:first-child{border-left:0}
@@ -2135,6 +2155,16 @@ function sheetHTML(doc, c, co, ptName) {
   <tr style="height:22px"></tr>
   </tbody></table>`;
 }
+// ===== 회차 ↔ 세금계산서 연결 판단 (거래명세서 「계산서 발행 전」 회차 · 업무보고서 「청구 예정」 공용 — 같은 기준) =====
+const PC = [[/지보공|흙막이/, '지보공'], [/항타|항발/, '항타기'], [/천공/, '천공기'], [/타워/, '타워'], [/동바리/, '동바리'], [/합벽/, '합벽'], [/비계/, '비계'], [/건축물/, '건축물'], [/해체/, '해체'], [/굴착/, '굴착'], [/브라켓/, '브라켓']];
+const canon = (p) => { const k = norm(p); const h = PC.find(([re]) => re.test(k)); return h ? h[1] : k; }; // 같은 공정의 다른 표기 (흙막이 지보공 = 지보공, 항타 및 항발기 = 항타기 …)
+const billPairs = (nm) => { const out = []; let proc = ''; String(nm || '').replace(/차\s*(?=\d)/g, '차,').split(/\s*[,·/]\s*/).forEach((t) => {
+    const m = t.match(/^(.*?)(\d+)\s*(?:[~-]\s*(\d+))?\s*차?\s*$/); if (!m) { if (t.trim()) out.push([norm(t), 0]); return; }
+    if (m[1].trim() && !/^\d+$/.test(m[1].trim())) proc = canon(m[1]); const a = +m[2], z = m[3] ? +m[3] : a; for (let k = a; k <= z && k - a < 30; k++) out.push([proc, k]); });
+  return out; };
+const inBill = (x, b) => { const ip = canon(UP.procKey(x.항목)), rm = String(x.항목).match(/(\d+)\s*차\s*$/), rn = rm ? +rm[1] : 0; // 이 회차가 이 계산서에 들어갔는지
+  return !!b.발행일 && (String(b.연결점검 || '').split(/\s*,\s*/).some((v) => norm(v) === norm(x.항목))
+    || (!String(b.연결점검 || '').trim() && (rn ? billPairs(b.품명).some(([bp, k]) => k === rn && ip && (bp === ip || bp.includes(ip))) : norm(b.품명).includes(norm(x.항목))))); };
 PAGES.statement = async (m, p) => {
   const L = await lookups();
   const co = L.company;
@@ -2234,15 +2264,7 @@ PAGES.statement = async (m, p) => {
   const lineOf = (P, x) => ({ 품명: nmI(x.항목, x.계약id), 단위: '회', 수량: 1, 단가: priceOf(P, x.항목), VAT: norm(x.항목) === norm('종합보고서') && P.finalAmt ? '포함' : vatOf(P) }); // 종합보고서 금액은 VAT 포함
   // 계산서 발행 전 회차: 점검일이 있고, 발행된 계산서의 「연결점검」에 없는 회차 (점검 단계 계산의 청구 연결과 같은 기준)
   // 연결점검이 비어 있는 계산서(엑셀에서 온 대부분)는 품명으로 판단: 「지보공 1,2차, 건축물 1차」·「합벽 1~3차」·「높이 2m이상 흙막이 지보공 1차」처럼 공정 이름 + 회차
-  const PC = [[/지보공|흙막이/, '지보공'], [/항타|항발/, '항타기'], [/천공/, '천공기'], [/타워/, '타워'], [/동바리/, '동바리'], [/합벽/, '합벽'], [/비계/, '비계'], [/건축물/, '건축물'], [/해체/, '해체'], [/굴착/, '굴착'], [/브라켓/, '브라켓']];
-  const canon = (p) => { const k = norm(p); const h = PC.find(([re]) => re.test(k)); return h ? h[1] : k; }; // 같은 공정의 다른 표기 (흙막이 지보공 = 지보공, 항타 및 항발기 = 항타기 …)
-  const billPairs = (nm) => { const out = []; let proc = ''; String(nm || '').replace(/차\s*(?=\d)/g, '차,').split(/\s*[,·/]\s*/).forEach((t) => {
-      const m = t.match(/^(.*?)(\d+)\s*(?:[~-]\s*(\d+))?\s*차?\s*$/); if (!m) { if (t.trim()) out.push([norm(t), 0]); return; }
-      if (m[1].trim() && !/^\d+$/.test(m[1].trim())) proc = canon(m[1]); const a = +m[2], z = m[3] ? +m[3] : a; for (let k = a; k <= z && k - a < 30; k++) out.push([proc, k]); });
-    return out; };
-  const inBill = (x, b) => { const ip = canon(UP.procKey(x.항목)), rm = String(x.항목).match(/(\d+)\s*차\s*$/), rn = rm ? +rm[1] : 0; // 이 회차가 이 계산서에 들어갔는지
-    return !!b.발행일 && (String(b.연결점검 || '').split(/\s*,\s*/).some((v) => norm(v) === norm(x.항목))
-      || (!String(b.연결점검 || '').trim() && (rn ? billPairs(b.품명).some(([bp, k]) => k === rn && ip && (bp === ip || bp.includes(ip))) : norm(b.품명).includes(norm(x.항목))))); };
+  // (공정 표기 맞추기·계산서 품명에서 회차 읽기·회차가 계산서에 들어갔는지: 아래 전역 함수 PC·canon·billPairs·inBill — 업무보고서 「청구 예정」도 같은 기준)
   const billOf = (P, x) => { // 이 회차가 들어간 발행 계산서 (없으면 undefined)
     const hit = (b) => b.발행일 && String(b.연결점검 || '').split(/\s*,\s*/).some((v) => norm(v) === norm(x.항목)); // 연결점검으로 이어진 계산서 우선 → 금액 있는 것 → 최근 발행
     const cs = P.inv.filter((b) => inBill(x, b));
@@ -2876,7 +2898,110 @@ PAGES.journal = async (m) => {
 };
 
 // ---------- ② 현황보고: 연도별 대시보드 (엑셀 「현황보고」와 같은 계산)
+// ===================== 업무보고서 (A4 세로 1장 · 사내 보고용) =====================
+// 모든 금액은 부가세 포함이 기본, 괄호 안 「공급가」는 부가세 별도 (계약 공급가·계산서 공급가가 비어 있으면 ÷1.1 반올림 — 현황 보고와 같은 기준)
+// 청구 예정 = 진행 중 용역에서 점검일을 넣었는데 아직 세금계산서에 들어가지 않은 회차 × 회차 단가 (거래명세서 「계산서 발행 전」과 같은 판단: inBill)
+//   단가가 없는 회차는 금액을 지어내지 않고 「단가 미등록」 건수로 따로 표시 · 종합보고서는 제출된 것만 (금액 = 계약의 종합보고서 금액, VAT 포함)
+function bizCalc(D, yScope, Y) {
+  const T = D.today, num = (v) => Number(v) || 0, sup = (inc, s) => (num(s) > 0 ? num(s) : Math.round(num(inc) / 1.1));
+  const C = D.contracts.filter((c) => yScope === '전체' || String(c.연도) === String(yScope)), CI = {}; C.forEach((c) => { CI[c.id] = c; });
+  const act = C.filter((c) => (c.상태 || '진행중') === '진행중');
+  const byC = (arr) => { const o = {}; arr.forEach((r) => { (o[r.계약id] = o[r.계약id] || []).push(r); }); return o; };
+  const IT = byC(D.items), BL = byC(D.bills), PR = byC(D.prices), FN = {}; D.finals.forEach((f) => { FN[f.계약id] = f; });
+  // 1) 총 계약금액 (계약금 + 별도 청구 종합보고서)
+  const extra = (c) => (c.종합보고서구분 === '별도' ? num(c.종합보고서금액) : 0);
+  const contract = { 건수: C.length, 진행: act.length, 완료: C.length - act.length, 합계: 0, 공급가: 0, 별도종합: 0 };
+  C.forEach((c) => { contract.합계 += num(c.계약금) + extra(c); contract.공급가 += sup(c.계약금, c.공급가) + Math.round(extra(c) / 1.1); contract.별도종합 += extra(c); });
+  // 2) 누적 청구액 (발행일이 오늘까지인 계산서 · 계산서마다 한 번) · 입금과 구분
+  const seen = {}, bills = D.bills.filter((b) => CI[b.계약id] && b.발행일 && String(b.발행일).slice(0, 10) <= T && !seen[b.id] && (seen[b.id] = 1));
+  const bill = { 건수: bills.length, 합계: 0, 공급가: 0, 입금: 0, 미입금: 0, 미입금건: 0, 차액: 0 };
+  bills.forEach((b) => { const inc = num(b.청구액), paid = num(b.수금액) + num(b.부분입금), left = b.입금일 ? 0 : Math.max(0, inc - paid);
+    bill.합계 += inc; bill.공급가 += sup(inc, b.공급가); bill.입금 += paid; bill.미입금 += left; if (left > 0) bill.미입금건++; });
+  bill.차액 = bill.합계 - bill.입금 - bill.미입금; // 감액 입금·과입금 등 (0이 아니면 표시)
+  const noInv = D.bills.filter((b) => CI[b.계약id] && !b.발행일).reduce((t, b) => t + num(b.수금액), 0), carry = C.reduce((t, c) => t + num(c.이월수금), 0);
+  // 3) 청구 예정 · 4) 잔여 점검
+  const plan = { 합계: 0, 공급가: 0, 회차: 0, 단가없음: 0, 단가없음회차: [] }, rows = [];
+  C.forEach((c) => {
+    const inv = BL[c.id] || [], amt = num(c.종합보고서금액), f = FN[c.id], kind = c.종합보고서구분 || '';
+    let items = (IT[c.id] || []).slice();
+    const hasF = kind !== '해당없음' && ((/포함|별도/.test(kind) && amt > 0) || !!f);
+    if (hasF && !items.some((x) => norm(x.항목) === norm('종합보고서'))) { const sub = f && (f.제출일 || /제출/.test(f.상태 || '')); items.push({ id: '_final:' + c.id, 계약id: c.id, 항목: '종합보고서', 점검일: sub ? (f.제출일 || f.작성일 || '') : '', _final: true }); }
+    const prices = PR[c.id] || [], priceOf = (it) => { if (norm(it) === norm('종합보고서') && amt) return amt; const u = prices.find((x) => norm(UP.procKey(x.항목)) === norm(UP.procKey(it))) || prices.find((x) => norm(x.항목) === norm(it)); return u && u.단가 !== '' ? num(u.단가) : ''; };
+    const vat = c.VAT기준 === '별도' ? '별도' : '포함';
+    const live = (c.상태 || '진행중') === '진행중'; // 청구 예정은 진행 중 용역만 (완료 용역은 정산이 끝난 것으로 봄 — 엑셀 시절 품명이 회차와 안 맞는 계산서가 많아 잘못 잡힘)
+    const un = live ? items.filter((x) => x.점검일 && String(x.점검일).slice(0, 10) <= T && !inv.some((b) => inBill(x, b))) : [];
+    let p = 0, ps = 0, np = 0; const npl = [];
+    un.forEach((x) => { const u = priceOf(x.항목); if (u === '' || !u) { np++; npl.push(nmI(x.항목, c.id)); return; } const L = calcLines([{ 품명: x.항목, 수량: 1, 단가: u, VAT: x._final ? '포함' : vat }]); p += L.합계; ps += L.공급가; });
+    const left = (c.상태 || '진행중') === '진행중' ? items.filter((x) => !x._final && !x.점검일).length : 0;
+    const cb = inv.filter((b) => b.발행일 && String(b.발행일).slice(0, 10) <= T), cbill = cb.reduce((t, b) => t + num(b.청구액), 0), cpaid = cb.reduce((t, b) => t + num(b.수금액) + num(b.부분입금), 0);
+    plan.합계 += p; plan.공급가 += ps; plan.회차 += un.length - np; plan.단가없음 += np; npl.forEach((n) => plan.단가없음회차.push(c.현장명 + ' ' + n));
+    rows.push({ id: c.id, 용역: c.계약명 || c.현장명, 시공사: c.시공사, 상태: c.상태 || '진행중', 계약금: num(c.계약금) + extra(c), 청구: cbill, 입금: cpaid, 예정: p, 예정회차: un.length - np, 단가없음: np, 잔여: left, 미청구회차: un.map((x) => nmI(x.항목, c.id)) });
+  });
+  const remain = { 건수: rows.reduce((t, r) => t + r.잔여, 0), 용역: rows.filter((r) => r.잔여 > 0).length };
+  // 5) 월별 점검 횟수 (Y년 · 점검일 기준 · 모든 계약 — 현장 실적 「월별 실적」과 같은 기준)
+  const months = Array.from({ length: 12 }, () => 0); let mtot = 0;
+  D.items.forEach((x) => { const d = String(x.점검일 || ''); if (d.slice(0, 4) === String(Y) && /^\d{4}-\d\d/.test(d) && d.slice(0, 10) <= T) { months[+d.slice(5, 7) - 1]++; mtot++; } });
+  // 검산
+  const check = [
+    ['계산서 중복 없음', new Set(bills.map((b) => b.id)).size === bills.length],
+    ['청구 = 입금 + 미입금 + 차액', bill.합계 === bill.입금 + bill.미입금 + bill.차액],
+    ['월별 합 = 그해 점검 수', months.reduce((t, v) => t + v, 0) === mtot],
+    ['용역별 청구 예정 합 = 전체', rows.reduce((t, r) => t + r.예정, 0) === plan.합계],
+    ['용역별 계약금 합 = 총 계약금액', rows.reduce((t, r) => t + r.계약금, 0) === contract.합계],
+  ];
+  return { T, yScope, Y, contract, bill, noInv, carry, plan, remain, months, mtot, rows, check };
+}
+function bizA4(R, co) {
+  const W = (v) => won(v), pc = (a, b) => (b ? Math.round(a / b * 1000) / 10 : 0);
+  // 월별 점검 횟수: 그래프 없이 표로 (1~12월 · 합계)
+  const act = R.rows.filter((r) => r.상태 === '진행중' || r.예정 > 0 || r.단가없음 > 0).sort((a, b) => (b.예정 - a.예정) || (b.잔여 - a.잔여) || (b.계약금 - a.계약금));
+  let u = 0, n = 0; for (const r of act) { const w = 1 + (r.미청구회차.length ? 0.6 : 0); if (u + w > 19.5) break; u += w; n++; } // A4 한 장: 줄 높이 기준으로 넘치지 않게 (미청구 회차 줄은 0.6줄 더)
+  if (n === act.length - 1) n--; // 「외 1건」 대신 마지막 한 줄도 보여 줄 수 없으면 두 줄을 묶음
+  const top = act.slice(0, n), rest = act.slice(n), sum = (a, k) => a.reduce((t, r) => t + r[k], 0);
+  const kpi = (lb, v, sub, cls) => `<div class="k ${cls || ''}"><span class="lb">${lb}</span><b>${v}</b><span class="sb">${sub}</span></div>`;
+  const ok = R.check.every((c) => c[1]);
+  return `<div class="a4" id="a4">
+  <header><div class="co">${esc(co || '')}</div><h1>업 무 보 고 서</h1></header>
+  <table class="ov"><tr><th>보고 대상</th><td>공사 중 안전점검 용역 (${R.yScope === '전체' ? '전체 계약' : esc(R.yScope) + '년 계약'})</td><th>기준일</th><td>${esc(R.T)}</td></tr>
+    <tr><th>단위</th><td colspan="3">원 (부가세 포함 · 공급가는 부가세 별도)</td></tr></table>
+  <h2>1. 계약 · 청구 현황</h2>
+  <section class="kpis">
+    ${kpi('총 계약금액', W(R.contract.합계), `공급가 ${W(R.contract.공급가)} · ${R.contract.건수}건 (진행 ${R.contract.진행} · 완료 ${R.contract.완료})`)}
+    ${kpi('누적 청구액', W(R.bill.합계), `공급가 ${W(R.bill.공급가)} · ${R.bill.건수}건`)}
+    ${kpi('청구 예정 금액', W(R.plan.합계), `공급가 ${W(R.plan.공급가)} · ${R.plan.회차}회차${R.plan.단가없음 ? ` · 단가 미등록 ${R.plan.단가없음}회차` : ''}`, 'hl')}
+    ${kpi('잔여 점검', R.remain.건수 + '<small>회</small>', `진행 중 ${R.remain.용역}건`)}
+  </section>
+  <section class="pay"><div class="pl"><span class="lb">청구액 중 입금</span><b>${W(R.bill.입금)}</b><span class="sb">${pc(R.bill.입금, R.bill.합계)}%</span></div>
+    <div class="pbar"><i style="width:${pc(R.bill.입금, R.bill.합계)}%"></i></div>
+    <div class="pl r"><span class="lb">미입금</span><b>${W(R.bill.미입금)}</b><span class="sb">${R.bill.미입금건}장</span></div></section>
+  <section class="blk"><h2>2. ${R.Y}년 월별 점검 횟수</h2>
+    <table class="t mtbl"><thead><tr><th>구분</th>${R.months.map((v, i) => `<th class="n">${i + 1}월</th>`).join('')}<th class="n">합계</th></tr></thead><tbody><tr><td>점검 횟수</td>${R.months.map((v) => `<td class="n">${v || '-'}</td>`).join('')}<td class="n b">${R.mtot}</td></tr></tbody></table></section>
+  <section class="blk"><h2>3. 진행 중 용역 현황</h2>
+    <table class="t"><thead><tr><th>용역명</th><th class="n">계약금액</th><th class="n">누적 청구</th><th class="n">입금</th><th class="n">청구 예정</th><th class="n">잔여 점검</th></tr></thead><tbody>
+    ${top.map((r) => `<tr><td><div class="nm">${esc(r.용역)}</div>${r.미청구회차.length ? `<div class="s">미청구 ${esc(r.미청구회차.slice(0, 4).join(', '))}${r.미청구회차.length > 4 ? ' 외' : ''}</div>` : ''}</td><td class="n">${W(r.계약금)}</td><td class="n">${W(r.청구)}</td><td class="n">${W(r.입금)}</td><td class="n b">${r.예정 ? W(r.예정) : '-'}${r.단가없음 ? `<div class="s">단가 미등록 ${r.단가없음}</div>` : ''}</td><td class="n">${r.잔여 || '-'}</td></tr>`).join('')}
+    ${rest.length ? `<tr class="rest"><td>외 ${rest.length}건</td><td class="n">${W(sum(rest, '계약금'))}</td><td class="n">${W(sum(rest, '청구'))}</td><td class="n">${W(sum(rest, '입금'))}</td><td class="n">${sum(rest, '예정') ? W(sum(rest, '예정')) : '-'}</td><td class="n">${sum(rest, '잔여') || '-'}</td></tr>` : ''}
+    </tbody><tfoot><tr><td>합계 ${act.length}건</td><td class="n">${W(sum(act, '계약금'))}</td><td class="n">${W(sum(act, '청구'))}</td><td class="n">${W(sum(act, '입금'))}</td><td class="n">${W(sum(act, '예정'))}</td><td class="n">${sum(act, '잔여')}</td></tr></tfoot></table></section>
+</div>`;
+}
+async function bizPage(m) { // 업무보고서 화면 (현황 보고 안의 두 번째 보기 · 메뉴는 그대로)
+  const D = await api('bizData', {}, { cache: true });
+  const years = [...new Set(D.contracts.map((c) => String(c.연도)).filter(Boolean))].sort();
+  const st = S.bzF = S.bzF || { y: '전체' };
+  const Y = st.y === '전체' ? +D.today.slice(0, 4) : +st.y, R = bizCalc(D, st.y, Y), L0 = await lookups(), co = String((L0.company && L0.company.상호) || '유토건축').replace(/\s*\n\s*/g, ' ').trim();
+  m.innerHTML = head('현황 보고', `<div class="seg"><button data-v="status">현황 보고</button><button data-v="a4" class="on">업무보고서 (A4)</button></div><div class="seg">${['전체'].concat(years).map((y) => `<button data-by="${y}" class="${st.y === y ? 'on' : ''}">${y === '전체' ? '전체' : y + '년'}</button>`).join('')}</div>${R.check.every((c) => c[1]) ? '<span class="tag g" title="계산서 중복 없음 · 청구 = 입금 + 미입금 + 차액 · 월별 합 · 용역별 합 일치">검산 일치</span>' : `<span class="tag r" title="${esc(R.check.filter((c) => !c[1]).map((c) => c[0]).join(', '))}">검산 불일치</span>`}<button class="btn pri" id="a4pr">${ic('print', 15)} 인쇄 · PDF</button>`)
+    + `<div class="a4wrap">${bizA4(R, co)}</div>`;
+  bindCommon(m);
+  $$('[data-v]', m).forEach((b) => (b.onclick = () => { S.rpV = b.dataset.v; render(); }));
+  $$('[data-by]', m).forEach((b) => (b.onclick = () => { st.y = b.dataset.by; render(); }));
+  $('#a4pr').onclick = () => { // A4 세로 1장만 인쇄 · PDF 파일 이름 = 유토건축_업무보고서_기준일
+    const t0 = document.title, pg = document.createElement('style'); pg.id = 'a4page'; pg.textContent = '@page{size:A4 portrait;margin:0}';
+    document.head.appendChild(pg); document.body.classList.add('print-a4'); document.title = `유토건축_업무보고서_${R.T}`; // 거래명세서 PDF 이름과 같은 방식
+    const done = () => { document.body.classList.remove('print-a4'); pg.remove(); document.title = t0; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done); window.print(); setTimeout(done, 1500);
+  };
+}
 PAGES.report = async (m) => {
+  if (S.rpV === 'a4') return bizPage(m);
   const r = await api('report', {}, { cache: true });
   const years = [...new Set(r.rows.map((x) => x.연도))].filter(Boolean).sort();
   const st = S.rpF = S.rpF || { y: String(r.year), tab: '진행중', sort: '잔여' };
@@ -2890,7 +3015,7 @@ PAGES.report = async (m) => {
   const Y = r.year;
   const pct = (v) => (Math.round(v * 1000) / 10).toFixed(1) + '%';
   const prog = sortRows(act, st.sort === '기성율' ? '기성율' : '잔여', st.sort === '기성율' ? 'asc' : 'desc');
-  m.innerHTML = head('현황 보고', `<div class="seg">${['전체'].concat(years.map(String)).map((y) => `<button data-y="${y}" class="${st.y === y ? 'on' : ''}">${y === '전체' ? '전체' : y + '년'}</button>`).join('')}</div><button class="btn" id="pr">${ic('print', 15)} 인쇄</button><button class="btn" id="xl">${ic('down', 15)} 엑셀</button>`) + `
+  m.innerHTML = head('현황 보고', `<div class="seg">${['전체'].concat(years.map(String)).map((y) => `<button data-y="${y}" class="${st.y === y ? 'on' : ''}">${y === '전체' ? '전체' : y + '년'}</button>`).join('')}</div><div class="seg"><button data-v="status" class="on">현황 보고</button><button data-v="a4">업무보고서 (A4)</button></div><button class="btn" id="pr">${ic('print', 15)} 인쇄</button><button class="btn" id="xl">${ic('down', 15)} 엑셀</button>`) + `
   <div class="rp-title">공사 중 안전점검 프로젝트 현황 보고 · ${st.y === '전체' ? '전체 연도' : st.y + '년'} · 출력일 ${today()} · VAT 포함</div>
   <div class="rphero">
     <div class="rpb"><span class="lb">프로젝트</span><b class="big">${sel.length}<small>건</small></b>
@@ -2917,6 +3042,7 @@ PAGES.report = async (m) => {
   $$('[data-y]', m).forEach((b) => (b.onclick = () => { st.y = b.dataset.y; render(); }));
   $$('[data-tab]', m).forEach((b) => (b.onclick = () => { st.tab = b.dataset.tab; render(); }));
   $$('[data-sort]', m).forEach((b) => (b.onclick = () => { st.sort = b.dataset.sort; render(); }));
+  $$('[data-v]', m).forEach((b) => (b.onclick = () => { S.rpV = b.dataset.v; render(); }));
   $('#pr').onclick = () => { document.body.classList.add('print-report'); window.print(); setTimeout(() => document.body.classList.remove('print-report'), 500); };
   const cols = [['No', '기준연도', '용역명', '입금자', '계약금액', '부가세(VAT)', '계약금 합계', '청구액 합계(입금 대기)', `~${Y - 1}년 수금액`, `${Y}년 수금액`, '수금액 합계', '용역완료', '잔여금', '종합보고서', '기성율', '미수금', '비고']];
   const rowsOf = (a) => cols.concat(a.map((x, i) => [i + 1, x.연도 + '년', x.계약명, x.입금자, x.공급가, x.부가세, x.계약금, x.대기, x.이전수금, x.올해수금, x.수금, x.상태, x.잔여, x.종합보고서, Math.round(x.기성율 * 1000) / 10 + '%', x.미수금, x.비고]));
@@ -3374,7 +3500,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-03a';
+const APP_VERSION = '2026-12-06a';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
