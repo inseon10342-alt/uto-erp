@@ -652,6 +652,11 @@ h3.tsub{margin:0;padding:12px 14px 6px;font-size:12.5px;font-weight:700}h3.tsub 
   body.print-report .rpbars{max-height:none;overflow:visible}
   body.print-report .panel{break-inside:avoid}
 }
+/* 앱 정보 */
+.ai-r{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line2)}.ai-r span{color:var(--sub2)}.ai-r b{text-align:right}
+.ai-n{margin-top:10px;padding:8px 10px;background:var(--bg2,#f3f5f8);border-radius:6px;font-size:13px}
+#aiList{margin-top:12px;max-height:50vh;overflow:auto}.ai-v{padding:8px 0;border-top:1px solid var(--line2)}.ai-v h4{margin:0 0 4px;font-size:14px}.ai-v h4 span{color:var(--sub2);font-weight:400;margin-left:6px;font-size:12.5px}.ai-v ul{margin:0;padding-left:18px}.ai-v li{margin:2px 0;font-size:13px;line-height:1.45}
+button.who{border:0;background:none;cursor:pointer;font:inherit;color:var(--sub2);padding:0}
 /* 업무보고서 A4 (화면에서도 종이 크기 그대로 · 인쇄는 이 한 장만) */
 .a4wrap{overflow:auto;padding:8px 0 24px;background:var(--bg2,#eef1f5)}
 .a4{width:210mm;min-height:297mm;margin:0 auto;padding:13mm 15mm 10mm;box-sizing:border-box;background:#fff;color:#1a1a1a;box-shadow:0 1px 6px rgba(0,0,0,.12);font-size:9.6pt;line-height:1.42;display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
@@ -1084,7 +1089,7 @@ async function exportXlsx(name, sheets) {
 
 // ===================== 메뉴 =====================
 const MENU = [
-  { k: 'dash', n: '대시보드', items: [['home', '업무 현황'], ['todo', '내 할 일'], ['journal', '업무일지', '일지']] },
+  { k: 'dash', n: '대시보드', items: [['home', '업무 현황'], ['todo', '내 할 일'], ['unbilled', '미청구 점검'], ['journal', '업무일지', '일지']] },
   { k: 'site', n: '현장관리', items: [['sites', '현장 목록', '현장'], ['contracts', '계약·용역 관리', '진행계약'], ['done', '완료 용역', '완료계약'], ['schedule', '점검 일정'], ['contacts', '현장 연락기록', '연락'], ['requests', '자료요청 · 메일', '자료요청'], ['reviews', '보고서 검토 관리', '검토'], ['finals', '종합보고서 관리'], ['photos', '현장사진 관리', null, 1], ['survey', '조사자료 관리', null, 1]] },
   { k: 'doc', n: '문서관리', items: [['cdoc', '계약서 작성', null, 1], ['estimate', '견적서 작성', null, 1], ['letter', '공문 작성', null, 1], ['statement', '거래명세서 작성'], ['reports', '보고서 관리', null, 1], ['docbox', '문서 보관함', '문서'], ['parcels', '택배 발송', '택배']] },
   { k: 'biz', n: '경영관리', items: [['report', '현황 보고'], ['sales', '매출 현황'], ['invoices', '세금계산서', '청구'], ['payments', '입금 관리'], ['collect', '수금 현황'], ['unpaid', '미수금 관리'], ['yearly', '연도별 실적'], ['prices', '회차별 단가', '단가'], ['outsource', '외주 관리', '외주']] },
@@ -1117,7 +1122,7 @@ function shell() {
     <div class="tsearch">${ic('search', 15)}<input id="gq" type="search" placeholder="현장·계약·거래처·문서번호" aria-label="통합 검색" autocomplete="off"><div id="gres" class="sres hide"></div></div>
     <span class="src ${S.source === '웹' ? 'web' : ''}" title="데이터 원본">${S.source === '웹' ? '웹 원본' : '엑셀 원본 · 웹 조회 전용'}</span>
     <button class="tbtn" id="bell" aria-label="처리할 일">${ic('bell', 18)}<span class="badge hide" id="bellN"></span></button>
-    <span class="who"><b>${esc(String(S.user.name).slice(0, 1))}</b><span>${esc(S.user.name)} · ${esc(S.user.role)}</span></span>
+    <button class="who" id="whoBtn" title="앱 정보 (버전 · 업데이트 내역)"><b>${esc(String(S.user.name).slice(0, 1))}</b><span>${esc(S.user.name)} · ${esc(S.user.role)}</span></button>
     <button class="tbtn" id="logout" aria-label="로그아웃" title="로그아웃">${ic('out', 17)}</button>
   </header>
   <header class="mbar"><button class="tbtn mback ${S.page === 'home' ? 'hide' : ''}" data-back aria-label="뒤로가기">${ic('back', 20)}<span>뒤로가기</span></button><h1>${esc(pageName(S.page)[1])}</h1><button class="tbtn" id="mSearch" aria-label="검색">${ic('search', 20)}</button><button class="tbtn" id="mBell" aria-label="처리할 일">${ic('bell', 20)}${S.todoN ? `<span class="badge">${S.todoN}</span>` : ''}</button></header>
@@ -1130,6 +1135,7 @@ function shell() {
   $$('[data-page]').forEach((b) => (b.onclick = () => go(b.dataset.page)));
   $('#logout').onclick = async () => { if (!(await ask({ title: '로그아웃', msg: '이 기기에서 로그아웃할까요?\n다시 쓰려면 이메일 인증이 필요합니다.', ok: '로그아웃' }))) return; try { await api('logout'); } catch (e) {} await logoutLocal(); };
   $('#bell').onclick = () => go('todo');
+  $('#whoBtn').onclick = appInfo; // PC 우측 상단 프로필 → 앱 정보 (설정 메뉴는 관리자만 보여서 누구나 볼 수 있게)
   $('#mBell').onclick = () => go('todo');
   $('#mSearch').onclick = () => openAllMenu(true);
   $$('[data-mnav]').forEach((b) => (b.onclick = () => { const k = b.dataset.mnav; if (k === 'all') openAllMenu(); else go(k); }));
@@ -1177,11 +1183,12 @@ function openAllMenu(focusSearch) {
   p.innerHTML = `<div class="mall-h"><b>전체 메뉴</b><button class="tbtn" data-x aria-label="닫기">${ic('x', 22)}</button></div>
     <div class="mall-s">${ic('search', 18)}<input id="mq" type="search" placeholder="현장·계약·거래처 검색" autocomplete="off"></div><div id="mres" class="mres"></div>
     <div class="mall-b">${visibleCats.map((c) => `<section><h3>${c.n}</h3>${c.items.filter(([k]) => !PC_ONLY.includes(k)).map(([k, n, cnt, later]) => `<button data-page="${k}" class="${later ? 'later' : ''} ${k === S.page ? 'on' : ''}"><span>${n}</span>${later ? '<small>준비 중</small>' : cnt && S.counts[cnt] != null ? `<small>${S.counts[cnt]}</small>` : ''}</button>`).join('')}</section>`).join('')}
-    <section><h3>내 정보</h3><div class="mall-me"><b>${esc(S.user.name)}</b> · ${esc(S.user.role)}<div class="sub">${esc(S.user.email || '')}</div><div class="sub">데이터 원본: ${S.source === '웹' ? '웹' : '엑셀 (웹은 조회 전용)'}</div></div><button id="mOut" class="danger-link">로그아웃</button></section></div>`;
+    <section><h3>내 정보</h3><div class="mall-me"><b>${esc(S.user.name)}</b> · ${esc(S.user.role)}<div class="sub">${esc(S.user.email || '')}</div><div class="sub">데이터 원본: ${S.source === '웹' ? '웹' : '엑셀 (웹은 조회 전용)'}</div></div><button id="mInfo" class="btn" style="margin:8px 8px 0 0">앱 정보</button><button id="mOut" class="danger-link">로그아웃</button></section></div>`;
   document.body.appendChild(p);
   const close = () => p.remove();
   $('[data-x]', p).onclick = close;
   $$('[data-page]', p).forEach((b) => (b.onclick = () => { close(); go(b.dataset.page); }));
+  if ($('#mInfo', p)) $('#mInfo', p).onclick = () => { close(); appInfo(); };
   $('#mOut', p).onclick = async () => { close(); if (!(await ask({ title: '로그아웃', msg: '이 기기에서 로그아웃할까요?\n다시 쓰려면 이메일 인증이 필요합니다.', ok: '로그아웃' }))) return; try { await api('logout'); } catch (e) {} await logoutLocal(); };
   bindSearch($('#mq', p), $('#mres', p), close, true);
   if (focusSearch) setTimeout(() => $('#mq', p).focus(), 50);
@@ -2183,7 +2190,7 @@ PAGES.statement = async (m, p) => {
   if (doc.계약id && !doc.거래처id) {
     const r = await api('contract', { id: doc.계약id }, { cache: true }); const c = r.contract;
     if (c) { doc.거래처id = c.발주처.id || c.실제입금처.id || ''; /* 명세서·계산서는 발주처(계약자) 앞으로 · 실제 입금처는 입금만 */ doc.현장id = c.현장id; doc.현장명 = c.현장명; const waiting = r.invoices.filter((b) => !b.입금일 && b.발행일).slice(-1)[0];
-      if (waiting && !p.doc && !p.bill) { doc.청구id = waiting.id; doc.일자 = waiting.발행일; doc.lines = String(waiting.품명).split(/\s*,\s*/).filter(Boolean).map((n, i, a) => ({ 품명: n, 단위: '회', 수량: 1, 단가: Math.round(waiting.청구액 / 1.1 / a.length), VAT: '별도' })); doc.메모 = `수금대장 계산서 ${waiting.발행일} · ${won(waiting.청구액)}원에서 불러옴 (단가는 확인 후 고치세요)`;
+      if (waiting && !p.doc && !p.bill && p.from !== 'unbilled') { doc.청구id = waiting.id; doc.일자 = waiting.발행일; doc.lines = String(waiting.품명).split(/\s*,\s*/).filter(Boolean).map((n, i, a) => ({ 품명: n, 단위: '회', 수량: 1, 단가: Math.round(waiting.청구액 / 1.1 / a.length), VAT: '별도' })); doc.메모 = `수금대장 계산서 ${waiting.발행일} · ${won(waiting.청구액)}원에서 불러옴 (단가는 확인 후 고치세요)`;
         const PP = r.prices || [], pOf = (it) => { const u = PP.find((x) => norm(UP.procKey(x.항목)) === norm(UP.procKey(it))) || PP.find((x) => norm(x.항목) === norm(it)); return u && u.단가 !== '' ? Number(u.단가) : ''; };
         if (doc.lines.length && doc.lines.every((l) => pOf(l.품명) !== '')) { const vat = c.VAT기준 === '별도' ? '별도' : '포함'; doc.lines.forEach((l) => { l.단가 = pOf(l.품명); l.VAT = vat; }); doc.메모 = `수금대장 계산서 ${waiting.발행일} · ${won(waiting.청구액)}원의 점검 회차를 불러오고, 단가는 회차별 단가에서 넣었습니다 (VAT ${vat})`; } } }
   }
@@ -2373,13 +2380,14 @@ PAGES.statement = async (m, p) => {
       if (issue && !(await ask({ title: '거래명세서 발행', msg: '발행하면 문서번호가 붙고 더 이상 고칠 수 없습니다.\n고칠 때는 「복사해서 새로 작성」을 씁니다.', ok: '발행' }))) return;
       try {
         const r = await api('saveDoc', { doc: Object.assign({}, doc, { lines: doc.lines.map((l) => Object.assign({}, l, { 단가: String(l.단가).replace(/,/g, '') })) }), ver: doc.버전, issue });
-        invalidate(); toast(issue ? `발행했습니다: ${r.doc.번호}` : '임시저장했습니다'); go('statement', { doc: r.doc.id });
+        invalidate(); toast(issue ? `발행했습니다: ${r.doc.번호}` : '임시저장했습니다'); go('statement', p.from ? { doc: r.doc.id, from: p.from } : { doc: r.doc.id }); // 미청구 점검에서 왔으면 계산서 등록 뒤 그 목록으로 돌아가게 표시를 이어감
       } catch (e) { $('#smsg').textContent = e.message; }
     };
     $('#save').onclick = () => save(false); $('#issue').onclick = () => save(true);
   } else { $('#copy').onclick = () => go('statement', { doc: doc.id, copy: 1 }); if ($('#newDoc')) $('#newDoc').onclick = () => go('statement', {}); }
   // 명세서 → 세금계산서 등록 (실제 업무 순서): 청구 등록 창을 명세서 내용으로 채우고, 저장하면 이 명세서와 연결
   let fromInv = false; // 세금계산서 화면의 「미등록 명세서 → 등록」에서 왔으면 끝난 뒤 세금계산서 화면으로
+  const fromUb = p.from === 'unbilled'; // 대시보드 「미청구 점검」에서 왔으면 끝난 뒤 그 목록으로
   const mkBill = async () => {
     const P = doc.계약id ? await loadP(doc.계약id) : null, pt = pOf(doc.거래처id), names = doc.lines.map((l) => String(l.품명 || '').trim()).filter(Boolean);
     const links = P ? names.map((n) => (P.items.find((x) => !x._final && (norm(x.항목) === norm(n) || norm(nmI(x.항목, x.계약id)) === norm(n))) || {}).항목).filter(Boolean) : []; // 명세서 품목 중 점검 회차 → 연결점검
@@ -2387,11 +2395,12 @@ PAGES.statement = async (m, p) => {
     openForm('청구', { 계약id: doc.계약id || '', 발행일: doc.일자 || today(), 청구액: tot, 품명: names.join(', '), 입금자: (P && P.c && P.c.실제입금처 && P.c.실제입금처.거래처명) || pt.n || '', 연결점검: [...new Set(links)].join(', '), 비고: `거래명세서 ${doc.번호} 에서 등록` }, async (row) => {
       if (!row || !row.id) return;
       // 등록·연결이 끝나면 다음 명세서를 바로 쓰도록 빈 작성 화면으로 (방금 명세서는 문서 보관함에 있음) · 연결 실패 때만 이 명세서에 머묾
-      try { await api('linkDoc', { id: doc.id, ver: doc.버전, 청구id: row.id }); invalidate(); if (fromInv) { toast(`세금계산서를 등록하고 명세서 ${doc.번호}와 연결했습니다`); go('invoices'); } else { toast(`세금계산서를 등록하고 명세서 ${doc.번호}와 연결했습니다 · 새 명세서 작성 화면입니다`); go('statement', {}); } } catch (e) { toast(e.message, 1); go('statement', { doc: doc.id }); }
+      try { await api('linkDoc', { id: doc.id, ver: doc.버전, 청구id: row.id }); invalidate(); if (fromInv) { toast(`세금계산서를 등록하고 명세서 ${doc.번호}와 연결했습니다`); go('invoices'); } else if (fromUb) { toast(`세금계산서를 등록하고 명세서 ${doc.번호}와 연결했습니다 · 미청구 목록에서 빠졌습니다`); go('unbilled'); } else { toast(`세금계산서를 등록하고 명세서 ${doc.번호}와 연결했습니다 · 새 명세서 작성 화면입니다`); go('statement', {}); } } catch (e) { toast(e.message, 1); go('statement', { doc: doc.id }); }
     });
   };
   if ($('#mkBill')) $('#mkBill').onclick = mkBill;
   if (p.mkbill && $('#mkBill')) { delete p.mkbill; fromInv = true; mkBill(); }
+  if (fromUb && !issued && $('#ct') && doc.계약id && !p._ubDone) { p._ubDone = 1; $('#ct').dispatchEvent(new Event('change')); } // 미청구 점검에서 왔으면 그 계약의 미청구 회차로 품목 채움 (계약을 고른 것과 같게)
   if ($('#voidRe')) $('#voidRe').onclick = () => { // 발행한 명세서를 「취소」로 남기고(지우지 않음 · 번호 그대로) 같은 내용으로 새 명세서 열기 → 거래처 바꿔서 발행
     const d = modal('명세서 취소 후 재발행', `<p class="sub" style="margin:0 0 10px">${esc(doc.번호 || '')} · ${esc(doc.현장명 || '')} · ${won(doc.합계 || 0)}원<br>이 명세서는 지우지 않고 「취소」로 남깁니다(번호·내용 그대로 · 문서 보관함 「취소」에서 확인). 같은 내용으로 새 명세서가 열리면 거래처·품목을 고쳐 발행하세요.</p>
       <div class="fg"><label class="full"><span>사유</span><input class="inp" id="vdW" placeholder="예: 세금계산서 거래처 변경 (○○건설 → △△개발)"></label></div>`,
@@ -2710,9 +2719,26 @@ PAGES.backup = async (m) => {
     $('#ok', md2).onclick = async () => { if (!(await ask({ title: '백업 시점으로 복구', msg: '지금 데이터를 백업 시점으로 되돌립니다. 복구 직전 상태는 자동으로 백업됩니다.', type: '복구', ok: '복구 실행', danger: true }))) return; try { const x = await api('restoreCommit', { id: b.dataset.rs }); md2.remove(); invalidate(); LK = null; toast('복구했습니다. 복구 직전 백업: ' + x.safety); render(); } catch (e) { $('#rm', md2).textContent = e.message; } };
   }));
 };
+// ---------- 앱 정보: 현재 버전 · 배포일 · 업데이트 내역 (배포 기록 releases.json 하나를 기준으로 — CHANGELOG.md 도 같은 파일에서 만듦)
+// 화면 빌드(APP_VERSION)와 같은 배포 기록을 찾아 버전·배포일을 보여 줌 → 기록에 없으면 「배포 기록 없음」으로 숨기지 않고 알림
+async function appInfo() {
+  let R = [], sv = ''; try { R = (await (await fetch('releases.json?_=' + Date.now(), { cache: 'no-store' })).json()).releases || []; } catch (e) {}
+  try { sv = (await api('ver', {}, { quiet: true })).server || ''; } catch (e) {}
+  const cur = R.find((r) => r.build === APP_VERSION), latest = R[0];
+  const row = (k, v) => `<div class="ai-r"><span>${k}</span><b>${v}</b></div>`;
+  const d = modal('앱 정보', `<div class="ai">
+    ${row('현재 버전', cur ? esc(cur.version) : '<span class="warn-t">배포 기록 없음</span>')}${row('배포일', cur ? esc(cur.date) : '-')}
+    ${row('화면 빌드', esc(APP_VERSION))}${row('서버', sv ? esc(sv) + (cur && cur.server && cur.server !== sv ? ' <span class="tag w">기록과 다름 · 서버 반영 대기일 수 있음</span>' : '') : '<span class="sub">확인 못 함</span>')}
+    ${cur && latest && latest.version !== cur.version ? `<div class="ai-n">새 버전 ${esc(latest.version)}이 배포되었습니다. 앱을 새로고침하면 바뀝니다.</div>` : ''}
+    <button class="btn" id="aiLog" style="margin-top:12px;width:100%">업데이트 내역 보기</button><div id="aiList" hidden>${R.map((r) => `<section class="ai-v"><h4>${esc(r.version)} <span>${esc(r.date)}</span></h4><ul>${(r.changes || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></section>`).join('') || '<div class="sub">배포 기록을 불러오지 못했습니다.</div>'}</div></div>`,
+    '<button class="btn" data-close>닫기</button>');
+  $('#aiLog', d).onclick = (e) => { const l = $('#aiList', d); l.hidden = !l.hidden; e.target.textContent = l.hidden ? '업데이트 내역 보기' : '업데이트 내역 닫기'; };
+}
 PAGES.settings = async (m) => {
   const b = await api('boot'); S.source = b.source; S.counts = b.counts;
+  setTimeout(() => { const x = $('#appInfo'); if (x) x.onclick = appInfo; }, 0);
   m.innerHTML = head('시스템 설정') + `
+  <section class="panel"><div class="ph"><h2>앱 정보</h2><span class="sub">현재 버전 · 배포일 · 업데이트 내역</span></div><div class="sec"><button class="btn" id="appInfo">앱 정보 보기</button></div></section>
   <section class="panel"><div class="ph"><h2>데이터 원본</h2><span class="tag ${S.source === '웹' ? 'g' : 'w'}">지금: ${S.source}</span></div><div class="sec">
     <p style="margin:0 0 8px">${S.source === '엑셀' ? '지금은 <b>통합관리 엑셀이 원본</b>입니다. 엑셀에서 입력하고 아래 「엑셀 가져오기」로 반영합니다. 엑셀에서 오는 표는 웹에서 고칠 수 없습니다(거래명세서·사용자는 예외).' : '지금은 <b>웹이 원본</b>입니다. 웹에서 등록·수정하면 몇 분 안에 통합관리 엑셀(같은 파일)에 자동 저장되어 공유용 모바일 뷰어에도 반영됩니다. <b>엑셀은 보기만 하고 직접 고치지 마세요.</b>'}</p>
     <button class="btn ${S.source === '엑셀' ? 'pri' : ''}" id="sw">${S.source === '엑셀' ? '웹을 원본으로 전환…' : '엑셀을 원본으로 되돌리기…'}</button></div></section>
@@ -2902,6 +2928,27 @@ PAGES.journal = async (m) => {
 // 모든 금액은 부가세 포함이 기본, 괄호 안 「공급가」는 부가세 별도 (계약 공급가·계산서 공급가가 비어 있으면 ÷1.1 반올림 — 현황 보고와 같은 기준)
 // 청구 예정 = 진행 중 용역에서 점검일을 넣었는데 아직 세금계산서에 들어가지 않은 회차 × 회차 단가 (거래명세서 「계산서 발행 전」과 같은 판단: inBill)
 //   단가가 없는 회차는 금액을 지어내지 않고 「단가 미등록」 건수로 따로 표시 · 종합보고서는 제출된 것만 (금액 = 계약의 종합보고서 금액, VAT 포함)
+// 미청구 점검 (회차별): 점검일이 있고(오늘까지) 어떤 세금계산서에도 들어가지 않은 회차 — 거래명세서 「계산서 발행 전」과 같은 판단(inBill)
+// 같은 현장에서 1차는 청구, 2차는 미청구면 2차만 · 계산서를 지우면(취소) 다시 미청구 · 금액 = 회차 단가(계약 VAT 기준 반영, 부가세 포함) · 단가 없으면 금액 없이 표시
+// 업무보고서 「청구 예정」과 대시보드 「미청구 점검」이 함께 씀 → 두 화면 숫자가 항상 같음
+function unbilledAll(D) {
+  const T = D.today, num = (v) => Number(v) || 0, out = {};
+  const byC = (arr) => { const o = {}; arr.forEach((r) => { (o[r.계약id] = o[r.계약id] || []).push(r); }); return o; };
+  const IT = byC(D.items), BL = byC(D.bills), PR = byC(D.prices), FN = {}; D.finals.forEach((f) => { FN[f.계약id] = f; });
+  D.contracts.forEach((c) => {
+    const inv = BL[c.id] || [], amt = num(c.종합보고서금액), f = FN[c.id], kind = c.종합보고서구분 || '';
+    const items = (IT[c.id] || []).slice();
+    const hasF = kind !== '해당없음' && ((/포함|별도/.test(kind) && amt > 0) || !!f);
+    if (hasF && !items.some((x) => norm(x.항목) === norm('종합보고서'))) { const sub = f && (f.제출일 || /제출/.test(f.상태 || '')); items.push({ id: '_final:' + c.id, 계약id: c.id, 항목: '종합보고서', 점검일: sub ? (f.제출일 || f.작성일 || '') : '', _final: true }); }
+    const prices = PR[c.id] || [], priceOf = (it) => { if (norm(it) === norm('종합보고서') && amt) return amt; const u = prices.find((x) => norm(UP.procKey(x.항목)) === norm(UP.procKey(it))) || prices.find((x) => norm(x.항목) === norm(it)); return u && u.단가 !== '' ? num(u.단가) : ''; };
+    const vat = c.VAT기준 === '별도' ? '별도' : '포함';
+    out[c.id] = items.filter((x) => x.점검일 && String(x.점검일).slice(0, 10) <= T && !inv.some((b) => inBill(x, b))).map((x) => {
+      const u = priceOf(x.항목); if (u === '' || !u) return { c, x, 금액: 0, 공급가: 0, 단가없음: true };
+      const L = calcLines([{ 품명: x.항목, 수량: 1, 단가: u, VAT: x._final ? '포함' : vat }]); return { c, x, 금액: L.합계, 공급가: L.공급가, 단가없음: false };
+    });
+  });
+  return out;
+}
 function bizCalc(D, yScope, Y) {
   const T = D.today, num = (v) => Number(v) || 0, sup = (inc, s) => (num(s) > 0 ? num(s) : Math.round(num(inc) / 1.1));
   const C = D.contracts.filter((c) => yScope === '전체' || String(c.연도) === String(yScope)), CI = {}; C.forEach((c) => { CI[c.id] = c; });
@@ -2921,21 +2968,17 @@ function bizCalc(D, yScope, Y) {
   const noInv = D.bills.filter((b) => CI[b.계약id] && !b.발행일).reduce((t, b) => t + num(b.수금액), 0), carry = C.reduce((t, c) => t + num(c.이월수금), 0);
   // 3) 청구 예정 · 4) 잔여 점검
   const plan = { 합계: 0, 공급가: 0, 회차: 0, 단가없음: 0, 단가없음회차: [] }, rows = [];
+  const UB = unbilledAll(D);
   C.forEach((c) => {
-    const inv = BL[c.id] || [], amt = num(c.종합보고서금액), f = FN[c.id], kind = c.종합보고서구분 || '';
-    let items = (IT[c.id] || []).slice();
-    const hasF = kind !== '해당없음' && ((/포함|별도/.test(kind) && amt > 0) || !!f);
-    if (hasF && !items.some((x) => norm(x.항목) === norm('종합보고서'))) { const sub = f && (f.제출일 || /제출/.test(f.상태 || '')); items.push({ id: '_final:' + c.id, 계약id: c.id, 항목: '종합보고서', 점검일: sub ? (f.제출일 || f.작성일 || '') : '', _final: true }); }
-    const prices = PR[c.id] || [], priceOf = (it) => { if (norm(it) === norm('종합보고서') && amt) return amt; const u = prices.find((x) => norm(UP.procKey(x.항목)) === norm(UP.procKey(it))) || prices.find((x) => norm(x.항목) === norm(it)); return u && u.단가 !== '' ? num(u.단가) : ''; };
-    const vat = c.VAT기준 === '별도' ? '별도' : '포함';
+    const inv = BL[c.id] || [], items = IT[c.id] || [];
     const live = (c.상태 || '진행중') === '진행중'; // 청구 예정은 진행 중 용역만 (완료 용역은 정산이 끝난 것으로 봄 — 엑셀 시절 품명이 회차와 안 맞는 계산서가 많아 잘못 잡힘)
-    const un = live ? items.filter((x) => x.점검일 && String(x.점검일).slice(0, 10) <= T && !inv.some((b) => inBill(x, b))) : [];
+    const un = live ? UB[c.id] || [] : [];
     let p = 0, ps = 0, np = 0; const npl = [];
-    un.forEach((x) => { const u = priceOf(x.항목); if (u === '' || !u) { np++; npl.push(nmI(x.항목, c.id)); return; } const L = calcLines([{ 품명: x.항목, 수량: 1, 단가: u, VAT: x._final ? '포함' : vat }]); p += L.합계; ps += L.공급가; });
+    un.forEach((r) => { if (r.단가없음) { np++; npl.push(nmI(r.x.항목, c.id)); return; } p += r.금액; ps += r.공급가; });
     const left = (c.상태 || '진행중') === '진행중' ? items.filter((x) => !x._final && !x.점검일).length : 0;
     const cb = inv.filter((b) => b.발행일 && String(b.발행일).slice(0, 10) <= T), cbill = cb.reduce((t, b) => t + num(b.청구액), 0), cpaid = cb.reduce((t, b) => t + num(b.수금액) + num(b.부분입금), 0);
     plan.합계 += p; plan.공급가 += ps; plan.회차 += un.length - np; plan.단가없음 += np; npl.forEach((n) => plan.단가없음회차.push(c.현장명 + ' ' + n));
-    rows.push({ id: c.id, 용역: c.계약명 || c.현장명, 시공사: c.시공사, 상태: c.상태 || '진행중', 계약금: num(c.계약금) + extra(c), 청구: cbill, 입금: cpaid, 예정: p, 예정회차: un.length - np, 단가없음: np, 잔여: left, 미청구회차: un.map((x) => nmI(x.항목, c.id)) });
+    rows.push({ id: c.id, 용역: c.계약명 || c.현장명, 시공사: c.시공사, 상태: c.상태 || '진행중', 계약금: num(c.계약금) + extra(c), 청구: cbill, 입금: cpaid, 예정: p, 예정회차: un.length - np, 단가없음: np, 잔여: left, 미청구회차: un.map((r) => nmI(r.x.항목, c.id)) });
   });
   const remain = { 건수: rows.reduce((t, r) => t + r.잔여, 0), 용역: rows.filter((r) => r.잔여 > 0).length };
   // 5) 월별 점검 횟수 (Y년 · 점검일 기준 · 모든 계약 — 현장 실적 「월별 실적」과 같은 기준)
@@ -2983,6 +3026,21 @@ function bizA4(R, co) {
     </tbody><tfoot><tr><td>합계 ${act.length}건</td><td class="n">${W(sum(act, '계약금'))}</td><td class="n">${W(sum(act, '청구'))}</td><td class="n">${W(sum(act, '입금'))}</td><td class="n">${W(sum(act, '예정'))}</td><td class="n">${sum(act, '잔여')}</td></tr></tfoot></table></section>
 </div>`;
 }
+// ---------- 미청구 점검 (대시보드) — 회차별로 점검은 끝났는데 청구(세금계산서)가 없는 것 · 점검일 오래된 순
+PAGES.unbilled = async (m) => {
+  const D = await api('bizData', {}, { cache: true }), UB = unbilledAll(D), st = S.ubF = S.ubF || { all: false };
+  const rows = [].concat(...Object.values(UB)), act = rows.filter((r) => (r.c.상태 || '진행중') === '진행중'), old = rows.length - act.length;
+  const list = (st.all ? rows : act).slice().sort((a, b) => String(a.x.점검일).localeCompare(String(b.x.점검일)) || String(a.c.현장명).localeCompare(String(b.c.현장명)));
+  const sum = list.reduce((t, r) => t + r.금액, 0), sup = list.reduce((t, r) => t + r.공급가, 0), np = list.filter((r) => r.단가없음).length;
+  m.innerHTML = head('미청구 점검', `<div class="seg"><button data-ua="0" class="${st.all ? '' : 'on'}">진행 중 용역</button><button data-ua="1" class="${st.all ? 'on' : ''}">완료 용역 포함${old ? ' ' + old : ''}</button></div>`)
+    + `<div class="sumline"><div><span>미청구</span><b>${list.length}<small>건</small></b></div><div><span>청구 예정 금액 (부가세 포함)</span><b>${won(sum)}<small>원</small></b></div><div><span>공급가 (부가세 별도)</span><b>${won(sup)}<small>원</small></b></div>${np ? `<div><span>단가 미등록</span><b class="warn">${np}<small>건</small></b></div>` : ''}</div>
+    <section class="panel"><div class="tbox"><table id="ubT"><thead><tr><th>현장명</th><th>공종 · 회차</th><th>점검일</th><th class="num">청구 예정 금액</th><th></th></tr></thead><tbody>
+    ${list.length ? list.map((r) => `<tr><td><div class="t1">${esc(r.c.현장명 || r.c.계약명)}</div><div class="t2">${esc(r.c.시공사 || '')}${(r.c.상태 || '진행중') !== '진행중' ? ' · 완료 용역' : ''}</div></td><td class="nw">${esc(nmI(r.x.항목, r.c.id))}</td><td class="nw date">${esc(r.x.점검일)}</td><td class="num nw">${r.단가없음 ? '<span class="tag w" title="회차별 단가에 이 회차 단가가 없음">단가 미등록</span>' : won(r.금액)}</td><td class="nw" style="text-align:right">${canEdit('청구') ? `<button class="btn sm" data-ubs="${esc(r.c.id)}" title="이 계약의 미청구 회차로 거래명세서를 쓰고 세금계산서를 등록">청구 등록</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="empty">미청구 점검이 없습니다</td></tr>'}
+    </tbody></table></div></section>`;
+  bindCommon(m);
+  $$('[data-ua]', m).forEach((b) => (b.onclick = () => { st.all = b.dataset.ua === '1'; render(); }));
+  $$('[data-ubs]', m).forEach((b) => (b.onclick = () => go('statement', { contract: b.dataset.ubs, from: 'unbilled' }))); // 거래명세서 → 세금계산서 등록 (기존 흐름) · 등록하면 이 목록에서 빠짐
+};
 async function bizPage(m) { // 업무보고서 화면 (현황 보고 안의 두 번째 보기 · 메뉴는 그대로)
   const D = await api('bizData', {}, { cache: true });
   const years = [...new Set(D.contracts.map((c) => String(c.연도)).filter(Boolean))].sort();
@@ -3500,7 +3558,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-06a';
+const APP_VERSION = '2026-12-10a';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();

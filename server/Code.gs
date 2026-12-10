@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-06a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-10a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -396,6 +396,7 @@ const ACTIONS = {
   setSourceFile: (who, a) => { need_(who, '관리자'); return setSourceFile_(who, a.id); },
   exportInfo: (who) => { need_(who, '관리자'); return exportInfo_(); },
   updateInfo: (who) => { need_(who, '관리자'); return updateInfo_(); },
+  ver: (who) => ({ server: SERVER_VERSION }), // 앱 정보 화면: 지금 돌고 있는 서버 코드 버전 (로그인한 누구나)
   updateNow: (who) => { need_(who, '관리자'); return updateNow_(); },
   exportNow: (who) => {
     need_(who, '관리자');
