@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-11b'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-11c'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -166,7 +166,7 @@ function auth_(token) {
   if (!token || String(token).length < 40) return { ok: false, code: 'auth', msg: '로그인이 필요합니다.' };
   const h = hash_(String(token));
   const C = CacheService.getScriptCache(), hit = C.get('auth:' + h);
-  if (hit) return JSON.parse(hit);
+  if (hit) { const r = JSON.parse(hit); if (!r.exp || r.exp > Date.now()) return r; C.remove('auth:' + h); } // 기기 사용 기한이 지났으면 아래에서 다시 확인
   const sh = db_().getSheetByName('기기'), v = sh.getDataRange().getValues();
   for (let i = 1; i < v.length; i++) {
     if (v[i][3] !== h) continue;
@@ -177,8 +177,8 @@ function auth_(token) {
     if (!u || u.status !== '승인') return { ok: false, code: 'auth', msg: '사용 권한이 없습니다. 관리자에게 문의하세요.' };
     const now = new Date();
     if ((exp - now) / 864e5 < CFG.DEVICE_DAYS - 30) sh.getRange(row, 6, 1, 2).setValues([[fmtT_(now), fmtT_(new Date(now.getTime() + CFG.DEVICE_DAYS * 864e5))]]);
-    const res = { ok: true, user: { name: u.name, email: u.email, role: u.role }, device: { id: v[i][0], name: v[i][2], row, h } };
-    C.put('auth:' + h, JSON.stringify(res), 600); // 10분. 해제·차단·권한 변경 때는 즉시 지움
+    const res = { ok: true, user: { name: u.name, email: u.email, role: u.role }, device: { id: v[i][0], name: v[i][2], row, h }, exp: exp.getTime() };
+    C.put('auth:' + h, JSON.stringify(res), 21600); // 6시간 (10분이면 잠깐 쉬었다 열 때마다 기기·사용자 표를 다시 읽어 요청마다 1초씩 늦어짐). 로그아웃·해제·차단·권한 변경 때는 앱에서 즉시 지움
     return res;
   }
   return { ok: false, code: 'auth', msg: '등록되지 않은 기기입니다. 로그인하세요.' };
@@ -256,8 +256,18 @@ function api(token, action, arg) {
   }
 }
 // 저장 직후 화면이 다시 부를 조회를 같은 요청 안에서 미리 계산해 돌려줌 (왕복 한 번 절약). 조회 전용만 허용
-const READ_ONLY_ = ['boot', 'finals', 'dash', 'lookups', 'sites', 'site', 'contracts', 'contract', 'schedule', 'contacts', 'requests', 'money', 'reviews', 'journal', 'parcels', 'report', 'partners', 'partner', 'prices', 'outsource', 'bizData', 'docs', 'doc', 'memos', 'ver'];
+const READ_ONLY_ = ['multi', 'boot', 'finals', 'dash', 'lookups', 'sites', 'site', 'contracts', 'contract', 'schedule', 'contacts', 'requests', 'money', 'reviews', 'journal', 'parcels', 'report', 'partners', 'partner', 'prices', 'outsource', 'bizData', 'docs', 'doc', 'memos', 'ver'];
 const AFTER_OK = ['finals', 'dash', 'lookups', 'sites', 'site', 'contracts', 'contract', 'schedule', 'contacts', 'requests', 'money', 'reviews', 'journal', 'parcels', 'report', 'partners', 'partner', 'prices', 'outsource'];
+// 여러 조회를 한 번에 (로그인 직후 미리 받기): 요청 한 번·인증 한 번으로 처리하고 같은 표는 한 번만 읽음. 조회 전용만 허용
+function multi_(who, a) {
+  const res = [];
+  (Array.isArray(a.calls) ? a.calls : []).slice(0, 12).forEach((c) => {
+    if (!Array.isArray(c) || c[0] === 'multi' || READ_ONLY_.indexOf(c[0]) < 0 || !ACTIONS[c[0]]) return;
+    let r; try { r = ACTIONS[c[0]](who, c[1] || {}); } catch (e) { r = { ok: false, code: 'error', msg: e.message }; }
+    res.push([c[0], c[1] || {}, r]);
+  });
+  return { res };
+}
 function withAfter_(who, a, out) {
   if (!out || out.ok === false || !Array.isArray(a.after)) return out;
   const pre = [];
@@ -402,6 +412,7 @@ const ACTIONS = {
   linkDoc: (who, a) => linkDoc_(who, a),
   history: (who, a) => ({ history: history_(a.t, a.id) }),
   jobFill: (who, a) => jobFill_(who, !!a.commit),
+  multi: (who, a) => multi_(who, a),
   save: (who, a) => withAfter_(who, a, save_(who, a.t, a.row || {}, a.ver)),
   del: (who, a) => withAfter_(who, a, save_(who, a.t, { id: a.id, 삭제: 'Y' }, a.ver, true)),
   undel: (who, a) => withAfter_(who, a, undel_(who, a)),

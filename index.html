@@ -835,7 +835,20 @@ function stale(p, opt, action) {
   return p.then((r) => (tok !== S._rtok ? hold() : r), (e) => (tok !== S._rtok ? hold() : Promise.reject(e)));
 }
 // 로그인 직후 자주 여는 화면 자료를 미리 받아 둠
-function prefetch() { ['dash', 'sites', 'contracts', 'money', 'contacts', 'partners', 'lookups', 'requests'].forEach((a) => api(a, {}, { cache: true, quiet: true }).catch(() => {})); }
+// 여러 조회를 요청 한 번(multi)으로 묶어 보냄: 서버가 인증·표 읽기를 한 번만 함. 이미 받아 둔 것은 빼고, 받는 동안 같은 조회는 이 결과를 기다림
+function prefetch() { prefetchGroup(['dash', 'sites', 'money', 'requests', 'lookups']); prefetchGroup(['contracts', 'contacts', 'partners']); } // 첫 화면(업무 현황)에 쓰는 묶음 · 나머지 묶음
+function prefetchGroup(list) {
+  const now = Date.now(), want = list.filter((a) => { const c = S.cache[a + '{}']; return !(c && now - c.t < 180000); });
+  if (!want.length) return;
+  const wait = {};
+  want.forEach((a) => { let ok, no; const p = new Promise((y, n) => { ok = y; no = n; }); p.catch(() => {}); wait[a] = { ok, no }; S.cache[a + '{}'] = { t: now, p }; });
+  const drop = (a, e) => { const w = wait[a]; if (!w) return; delete wait[a]; if (S.cache[a + '{}'] && S.cache[a + '{}'].t === now) delete S.cache[a + '{}'];
+    if (e && e.r && e.r.code !== 'error') return w.no(e); w.ok(api(a, {}, { cache: true, quiet: true })); }; // 묶음이 실패하면 그 조회만 따로 다시 받음 (기다리던 화면은 그 결과를 받음)
+  api('multi', { calls: want.map((a) => [a, {}]) }, { quiet: true }).then((r) => {
+    (r.res || []).forEach(([a, , res]) => { const w = wait[a]; if (!w) return; delete wait[a]; if (res && res.ok !== false) w.ok(Object.assign({ ok: true }, res)); else drop(a, Object.assign(new Error((res && res.msg) || '처리하지 못했습니다'), { r: res })); });
+    Object.keys(wait).forEach((a) => drop(a, new Error('미리 받기 실패')));
+  }, (e) => Object.keys(wait).forEach((a) => drop(a, e)));
+}
 function labelTables(root) {
   $$('table', root).forEach((t) => {
     if (t.matches('.box,.it,.items')) return;
@@ -3585,7 +3598,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-11b';
+const APP_VERSION = '2026-12-11c';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
