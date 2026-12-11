@@ -2730,7 +2730,7 @@ function perfSum() {
   const med = (a) => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; }, mx = (a) => (a.length ? Math.max(...a) : 0);
   const g = (k) => { const o = {}; PERF.filter((x) => x.k === k).forEach((x) => { (o[x.a] = o[x.a] || []).push(x); }); return o; };
   const api = Object.entries(g('api')).map(([a, L]) => { const T = L.filter((x) => x.t), srv = T.map((x) => x.t.a + x.t.e + x.t.r);
-    return { a, n: L.length, tot: med(L.map((x) => x.ms)), max: mx(L.map((x) => x.ms)), srv: med(srv), auth: med(T.map((x) => x.t.a)), prep: med(T.map((x) => x.t.e)), run: med(T.map((x) => x.t.r)), net: med(T.map((x) => x.ms - (x.t.a + x.t.e + x.t.r))), hit: T.reduce((t, x) => t + (x.t.ch || 0), 0), miss: T.reduce((t, x) => t + (x.t.cm || 0), 0) }; }).sort((x, y) => y.tot * y.n - x.tot * x.n);
+    return { a, n: L.length, tot: med(L.map((x) => x.ms)), max: mx(L.map((x) => x.ms)), srv: med(srv), auth: med(T.map((x) => x.t.a)), prep: med(T.map((x) => x.t.e)), run: med(T.map((x) => x.t.r)), net: med(T.map((x) => x.ms - (x.t.a + x.t.e + x.t.r))), hit: T.reduce((t, x) => t + (x.t.ch || 0), 0), miss: T.reduce((t, x) => t + (x.t.cm || 0), 0), th: T.reduce((t, x) => t + (x.t.th || 0), 0), tm: T.reduce((t, x) => t + (x.t.tm || 0), 0) }; }).sort((x, y) => y.tot * y.n - x.tot * x.n);
   const pg = Object.entries(g('page')).map(([a, L]) => ({ a, name: pageName(a)[1], n: L.length, tot: med(L.map((x) => x.ms)), max: mx(L.map((x) => x.ms)) })).sort((x, y) => y.tot - x.tot);
   return { api, pg, n: PERF.length, since: PERF.length ? new Date(PERF[0].at).toLocaleTimeString('ko-KR') : '' };
 }
@@ -2739,9 +2739,9 @@ function perfDraw() {
   bx.innerHTML = !P.n ? '<div class="sub">아직 기록이 없습니다. 평소처럼 메뉴를 몇 군데 다녀온 뒤 다시 열어 보세요.</div>' : `
     <div class="sub" style="margin-bottom:6px">${esc(P.since)}부터 ${P.n}건 · 숫자는 중간값 (괄호는 가장 느렸던 값)</div>
     <div class="tbox"><table><thead><tr><th>화면</th><th class="num">횟수</th><th class="num">다 그릴 때까지</th></tr></thead><tbody>${P.pg.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.n}</td><td class="num">${s(x.tot)} <span class="sub">(${s(x.max)})</span></td></tr>`).join('')}</tbody></table></div>
-    <div class="tbox" style="margin-top:10px"><table><thead><tr><th>서버 요청</th><th class="num">횟수</th><th class="num">전체</th><th class="num">구글 대기·통신</th><th class="num">서버 처리</th><th class="num">└ 인증</th><th class="num">└ 준비</th><th class="num">└ 계산</th><th class="num">캐시 적중</th></tr></thead><tbody>${P.api.map((x) => `<tr><td>${esc(x.a)}</td><td class="num">${x.n}</td><td class="num">${s(x.tot)} <span class="sub">(${s(x.max)})</span></td><td class="num">${s(x.net)}</td><td class="num">${s(x.srv)}</td><td class="num">${s(x.auth)}</td><td class="num">${s(x.prep)}</td><td class="num">${s(x.run)}</td><td class="num">${x.hit + x.miss ? x.hit + '/' + (x.hit + x.miss) : '-'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tbox" style="margin-top:10px"><table><thead><tr><th>서버 요청</th><th class="num">횟수</th><th class="num">전체</th><th class="num">구글 대기·통신</th><th class="num">서버 처리</th><th class="num">└ 인증</th><th class="num">└ 준비</th><th class="num">└ 계산</th><th class="num">계산 캐시</th><th class="num">표 캐시</th></tr></thead><tbody>${P.api.map((x) => `<tr><td>${esc(x.a)}</td><td class="num">${x.n}</td><td class="num">${s(x.tot)} <span class="sub">(${s(x.max)})</span></td><td class="num">${s(x.net)}</td><td class="num">${s(x.srv)}</td><td class="num">${s(x.auth)}</td><td class="num">${s(x.prep)}</td><td class="num">${s(x.run)}</td><td class="num">${x.hit + x.miss ? x.hit + '/' + (x.hit + x.miss) : '-'}</td><td class="num">${x.th + x.tm ? x.th + '/' + (x.th + x.tm) : '-'}</td></tr>`).join('')}</tbody></table></div>
     <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" id="pfCopy">결과 복사</button><button class="btn sm ghost" id="pfClr">기록 지우기</button><button class="btn sm ghost" id="pfRe">다시 보기</button></div>`;
-  if ($('#pfCopy', bx)) $('#pfCopy', bx).onclick = async () => { const t = ['[속도 측정] ' + APP_VERSION + ' · ' + P.n + '건', '화면: ' + P.pg.map((x) => `${x.name} ${s(x.tot)}(${s(x.max)})×${x.n}`).join(', '), '요청(전체/대기·통신/서버: 인증·준비·계산/캐시): ' + P.api.map((x) => `${x.a} ${s(x.tot)}/${s(x.net)}/${s(x.auth)}·${s(x.prep)}·${s(x.run)}/${x.hit}/${x.hit + x.miss}×${x.n}`).join(', ')].join('\n'); try { await navigator.clipboard.writeText(t); toast('복사했습니다 · 대화창에 붙여 넣어 주세요'); } catch (e) { toast('복사하지 못했습니다', 1); } };
+  if ($('#pfCopy', bx)) $('#pfCopy', bx).onclick = async () => { const t = ['[속도 측정] ' + APP_VERSION + ' · ' + P.n + '건', '화면: ' + P.pg.map((x) => `${x.name} ${s(x.tot)}(${s(x.max)})×${x.n}`).join(', '), '요청(전체/대기·통신/서버: 인증·준비·계산/캐시): ' + P.api.map((x) => `${x.a} ${s(x.tot)}/${s(x.net)}/${s(x.auth)}·${s(x.prep)}·${s(x.run)}/${x.hit}/${x.hit + x.miss}/표${x.th}/${x.th + x.tm}×${x.n}`).join(', ')].join('\n'); try { await navigator.clipboard.writeText(t); toast('복사했습니다 · 대화창에 붙여 넣어 주세요'); } catch (e) { toast('복사하지 못했습니다', 1); } };
   if ($('#pfClr', bx)) $('#pfClr', bx).onclick = () => { PERF.length = 0; perfDraw(); };
   if ($('#pfRe', bx)) $('#pfRe', bx).onclick = perfDraw;
 }
@@ -3585,7 +3585,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-11a';
+const APP_VERSION = '2026-12-11b';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();

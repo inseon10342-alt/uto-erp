@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-11a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-11b'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -188,7 +188,28 @@ function can_(who, need) { return ROLE_RANK[who.user.role] >= ROLE_RANK[need]; }
 // ===================== 읽기 결과 캐시 (속도) =====================
 // 표를 고치면(log_) 데이터 버전이 바뀌어 예전 캐시는 자동으로 안 쓰게 됩니다.
 function dataVer_() { return P.getProperty('DATA_VER') || '0'; }
-function bumpVer_() { P.setProperty('DATA_VER', Date.now().toString(36)); }
+function bumpVer_() { P.setProperty('DATA_VER', Date.now().toString(36)); bumpTbl_(null); } // 표 전체가 바뀌었을 수 있음 (새로고침 버튼·일괄 보정·가져오기·복구)
+// ---------- 표 읽기 캐시 (속도) ----------
+// 구글 시트에서 표 하나 읽는 데 0.5~1초가 걸려 화면 하나가 표 5~14개를 읽으면 수 초가 됨 → 조회 전용 요청에서만 읽은 표를 서버 캐시에 둠
+// 표마다 버전(TBV)을 두어 그 표가 바뀌면(저장·삭제·자동 계산·가져오기·복구) 그 표 캐시만 버림 · 저장 요청은 언제나 시트에서 바로 읽음 · 로그인·기기 표는 캐시 안 함
+const DERIVED_ = ['계약', '점검', '청구', '검토']; // 하나가 바뀌면 자동 계산(derive_)으로 서로 바뀌는 표
+let TCACHE_ = false, TBV_ = null, TDIRTY_ = {}; // TDIRTY_: 변경이력 없이 바로 고친 표 (요청 끝에 그 표 캐시를 버림)
+function flushDirty_() { const t = Object.keys(TDIRTY_); TDIRTY_ = {}; if (t.length) bumpTbl_(t); }
+function tblVers_() { if (!TBV_) { try { TBV_ = JSON.parse(P.getProperty('TBV') || '{}'); } catch (e) { TBV_ = {}; } } return TBV_; }
+function bumpTbl_(tables) {
+  const v = tblVers_(), now = Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+  if (!tables) { v._all = now; } else tables.forEach((t) => { v[t] = now; });
+  P.setProperty('TBV', JSON.stringify(v)); TBV_ = v;
+}
+function tblKey_(t) { const v = tblVers_(); return 'tb:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, [SERVER_VERSION, v._all || '0', v[t] || '0', t].join('|'), Utilities.Charset.UTF_8)); }
+function cacheGet_(key) {
+  try { const C = CacheService.getScriptCache(), head = C.get(key); if (!head) return null; const n = Number(head), keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+    const got = C.getAll(keys); return keys.every((k) => got[k] != null) ? JSON.parse(keys.map((k) => got[k]).join('')) : null; } catch (e) { return null; }
+}
+function cachePut_(key, val) {
+  try { const C = CacheService.getScriptCache(), str = JSON.stringify(val), size = 90000, parts = {}; let n = 0; for (let i = 0; i < str.length; i += size) parts[key + ':' + (n++)] = str.slice(i, i + size);
+    if (n <= 60) { C.putAll(parts, 21600); C.put(key, String(n), 21600); } } catch (e) {}
+}
 function cached_(name, fn) {
   const C = CacheService.getScriptCache();
   const raw = 'r|' + SERVER_VERSION + '|' + dataVer_() + '|' + today_() + '|' + name; // 서버를 새로 올리면 예전 계산 결과를 쓰지 않음
@@ -217,7 +238,8 @@ function cached_(name, fn) {
 const T_LOAD_ = Date.now(); let T_CACHE_ = { h: 0, m: 0 };
 function api(token, action, arg) {
   arg = arg || {};
-  const t0 = Date.now(); T_CACHE_ = { h: 0, m: 0 };
+  const t0 = Date.now(); T_CACHE_ = { h: 0, m: 0, th: 0, tm: 0 }; TBV_ = null; TBL_ = {}; TDIRTY_ = {}; // 요청마다 새로 (구글 서버에서는 원래 비어 있음 · 시험 환경도 같게)
+  TCACHE_ = READ_ONLY_.indexOf(action) >= 0; // 조회 전용 요청만 표 캐시 사용 (저장·삭제·가져오기 등은 언제나 시트에서 바로)
   const who = auth_(token);
   if (!who.ok) return who;
   try {
@@ -226,14 +248,15 @@ function api(token, action, arg) {
     const t2 = Date.now();
     const f = ACTIONS[action];
     if (!f) return { ok: false, msg: '알 수 없는 요청: ' + action };
-    const out = f(who, arg);
+    let out; try { out = f(who, arg); } finally { flushDirty_(); }
     const t3 = Date.now();
-    return Object.assign({ ok: true }, out || {}, { _t: { l: t0 - T_LOAD_, a: t1 - t0, e: t2 - t1, r: t3 - t2, ch: T_CACHE_.h, cm: T_CACHE_.m } });
+    return Object.assign({ ok: true }, out || {}, { _t: { l: t0 - T_LOAD_, a: t1 - t0, e: t2 - t1, r: t3 - t2, ch: T_CACHE_.h, cm: T_CACHE_.m, th: T_CACHE_.th, tm: T_CACHE_.tm } });
   } catch (e) {
     return { ok: false, code: 'error', msg: e.message };
   }
 }
 // 저장 직후 화면이 다시 부를 조회를 같은 요청 안에서 미리 계산해 돌려줌 (왕복 한 번 절약). 조회 전용만 허용
+const READ_ONLY_ = ['boot', 'finals', 'dash', 'lookups', 'sites', 'site', 'contracts', 'contract', 'schedule', 'contacts', 'requests', 'money', 'reviews', 'journal', 'parcels', 'report', 'partners', 'partner', 'prices', 'outsource', 'bizData', 'docs', 'doc', 'memos', 'ver'];
 const AFTER_OK = ['finals', 'dash', 'lookups', 'sites', 'site', 'contracts', 'contract', 'schedule', 'contacts', 'requests', 'money', 'reviews', 'journal', 'parcels', 'report', 'partners', 'partner', 'prices', 'outsource'];
 function withAfter_(who, a, out) {
   if (!out || out.ok === false || !Array.isArray(a.after)) return out;
@@ -421,6 +444,8 @@ function db_() { return DB_ || (DB_ = SpreadsheetApp.openById(P.getProperty('DB_
 let TBL_ = {};
 function rows_(t) {
   if (TBL_[t]) return TBL_[t];
+  const ck = TCACHE_ && SCHEMA[t] ? tblKey_(t) : '';
+  if (ck) { const hit = cacheGet_(ck); if (hit) { T_CACHE_.th = (T_CACHE_.th || 0) + 1; return (TBL_[t] = hit); } T_CACHE_.tm = (T_CACHE_.tm || 0) + 1; }
   const sh = db_().getSheetByName(t);
   const v = sh ? sh.getDataRange().getValues() : [[]];
   const H = v[0].map(String), out = [];
@@ -430,6 +455,7 @@ function rows_(t) {
     H.forEach((h, j) => { if (h) o[h] = norm_(h, v[i][j]); });
     out.push(o);
   }
+  if (ck) cachePut_(ck, out);
   return (TBL_[t] = out);
 }
 function live_(t) { return rows_(t).filter((r) => r.삭제 !== 'Y'); }
@@ -478,7 +504,8 @@ function setSetting_(k, val, desc) {
   sh.appendRow([k, String(val), desc || '']);
 }
 function log_(who, t, id, act, before, after) {
-  bumpVer_();
+  P.setProperty('DATA_VER', Date.now().toString(36)); // 계산 결과 캐시 무효 (bumpVer_ 와 같음 · 표 캐시는 바뀐 표만)
+  bumpTbl_(!SCHEMA[t] ? null : DERIVED_.indexOf(t) >= 0 ? DERIVED_.concat(t === '청구' ? ['문서'] : []) : [t]);
   if (t !== '설정') markDirty_();
   const pick = (r) => (r ? JSON.stringify(clean_(r)).slice(0, 45000) : '');
   db_().getSheetByName('변경이력').appendRow([fmtT_(new Date()), who ? who.user.email : '시스템', t, id, act, pick(before), pick(after)]);
@@ -1184,6 +1211,7 @@ function diff_(cur, next, cols) {
 }
 function label_(r) { return r.현장명 || r.계약명 || r.거래처명 || [r.항목, r.품명, r.연락일, r.발행일].filter(Boolean).join(' ') || r.id; }
 function writeTable_(t, rows) {
+  TDIRTY_[t] = 1;
   const cols = SCHEMA[t].concat(META), sh = db_().getSheetByName(t) || ensureSheet_(db_(), t, SCHEMA[t].concat(META));
   sh.clearContents();
   const data = [cols].concat(rows.map((r) => cols.map((c) => (r[c] == null ? '' : r[c]))));
@@ -1333,7 +1361,7 @@ function memoSave_(who, a) {
     next.버전 = (cur ? cur.버전 : 0) + 1; next.수정일 = fmtT_(new Date()); next.수정자 = who.user.email; next.삭제 = del ? 'Y' : '';
     const vals = [cols.map((c) => (next[c] == null ? '' : next[c]))];
     if (cur) sh.getRange(cur._row, 1, 1, cols.length).setNumberFormat('@').setValues(vals); else sh.appendRow(vals[0]);
-    delete TBL_['메모'];
+    delete TBL_['메모']; TDIRTY_['메모'] = 1; flushDirty_();
     return { ok: true, memo: { id: next.id, 날짜: next.날짜, 내용: next.내용, 알림: next.알림, 수정일: next.수정일, 버전: next.버전 } };
   } finally { lock.releaseLock(); }
 }
@@ -1346,7 +1374,7 @@ function memoSave_(who, a) {
  *  - 항목마다 지금 값이 검증 때와 같을 때만 고침 (그사이 고쳤으면 그 항목은 건너뜀) · 시작 전 DB 백업 1회 · 변경이력에 남김 · 한 번만 */
 function fixApproved1117_(by) {
   if (/^done/.test(P.getProperty('FIX_1117') || '')) return null;
-  if ((setting_('원본') || '엑셀') !== '웹') return null;
+  if ((setting_('원본') || '엑셀') !== '웹') return null; TCACHE_ = false; TBL_ = {}; // 실제로 고칠 때는 표를 시트에서 바로 읽음
   const lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return null;
   try {
     if (/^done/.test(P.getProperty('FIX_1117') || '')) return null;
@@ -1376,7 +1404,7 @@ function fixApproved1117_(by) {
 // 변경 이력에 「그 날짜를 지운 수정」이 있고, 지금도 날짜가 비어 있고 상태가 어긋난 줄만 → syncState_ 와 같은 규칙. 백업 먼저 · 줄마다 변경 이력
 function fixCleared1125_(by) {
   if (/^done/.test(P.getProperty('FIX_1125') || '')) return null;
-  if ((setting_('원본') || '엑셀') !== '웹') return null;
+  if ((setting_('원본') || '엑셀') !== '웹') return null; TCACHE_ = false; TBL_ = {}; // 실제로 고칠 때는 표를 시트에서 바로 읽음
   const lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return null;
   try {
     if (/^done/.test(P.getProperty('FIX_1125') || '')) return null;
@@ -1406,7 +1434,7 @@ function fixCleared1125_(by) {
 }
 function fixApproved1117b_(by) {
   if (/^done/.test(P.getProperty('FIX_1117B') || '')) return null;
-  if ((setting_('원본') || '엑셀') !== '웹') return null;
+  if ((setting_('원본') || '엑셀') !== '웹') return null; TCACHE_ = false; TBL_ = {}; // 실제로 고칠 때는 표를 시트에서 바로 읽음
   const lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return null;
   try {
     if (/^done/.test(P.getProperty('FIX_1117B') || '')) return null;
@@ -1429,7 +1457,7 @@ function fixApproved1117b_(by) {
 function migrateG_(by) {
   const done = P.getProperty('MIG_G') || '';
   if (/^done/.test(done)) return null;
-  if ((setting_('원본') || '엑셀') !== '웹') return null; // 엑셀이 원본이면 「가져오기」가 함께 채움
+  if ((setting_('원본') || '엑셀') !== '웹') return null; TCACHE_ = false; TBL_ = {}; // 실제로 고칠 때는 표를 시트에서 바로 읽음 // 엑셀이 원본이면 「가져오기」가 함께 채움
   const lock = LockService.getScriptLock(); if (!lock.tryLock(2000)) return null;
   try {
     if (/^done/.test(P.getProperty('MIG_G') || '')) return null;
@@ -1905,7 +1933,7 @@ function xlVal_(k, v) {
 /** 자동 저장: 5분마다 돌며, 마지막 입력 뒤 2분이 지났으면 저장 */
 function exportTick() {
   if ((setting_('원본') || '엑셀') !== '웹') return;
-  try { ensureAll_(); migrateG_('자동'); fixApproved1117_('자동'); fixApproved1117b_('자동'); fixCleared1125_('자동'); } catch (e) {}
+  try { ensureAll_(); migrateG_('자동'); fixApproved1117_('자동'); fixApproved1117b_('자동'); fixCleared1125_('자동'); } catch (e) {} finally { flushDirty_(); }
   const d = +(P.getProperty('EXPORT_DIRTY') || 0);
   if (!d || Date.now() - d < 2 * 60000) return;
   try {
@@ -1974,7 +2002,7 @@ function setSilent_(t, id, ch) {
   const r = rows_(t).find((x) => x.id === id); if (!r) return;
   const cols = SCHEMA[t].concat(META), sh = db_().getSheetByName(t);
   const next = Object.assign(clean_(r), ch);
-  sh.getRange(r._row, 1, 1, cols.length).setValues([cols.map((c) => (next[c] == null ? '' : next[c]))]);
+  sh.getRange(r._row, 1, 1, cols.length).setValues([cols.map((c) => (next[c] == null ? '' : next[c]))]); TDIRTY_[t] = 1;
   Object.assign(r, ch); // 읽어 둔 표를 그 자리에서 고침 (표 전체를 다시 읽지 않음)
 }
 /** 웹이 원본일 때 엑셀 수식과 같은 계산: 계약 공급가·부가세·상태, 청구 공급가·부가세·수금액, 점검 기한·단계 */
@@ -2007,7 +2035,7 @@ function derive_(fresh) {
     const due = x.점검일 ? iso_(new Date(toDate_(x.점검일).getTime() + days * 864e5)) : '';
     ch('점검', x, { 단계: st, 기한: due, 내부검토: iv });
   });
-  if (changed) bumpVer_();
+  if (changed) { P.setProperty('DATA_VER', Date.now().toString(36)); bumpTbl_(DERIVED_); } // 자동 계산은 계약·점검·청구만 고침 → 그 표 캐시만 버림
 }
 
 // ---- xlsx 파일 다루기 (압축 안의 XML 을 직접 고침) ----
