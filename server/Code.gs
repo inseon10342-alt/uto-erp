@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-10a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-11a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -199,9 +199,10 @@ function cached_(name, fn) {
       const n = Number(head);
       const keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
       const got = C.getAll(keys);
-      if (keys.every((k) => got[k] != null)) return JSON.parse(keys.map((k) => got[k]).join(''));
+      if (keys.every((k) => got[k] != null)) { T_CACHE_.h++; return JSON.parse(keys.map((k) => got[k]).join('')); }
     }
   } catch (e) {}
+  T_CACHE_.m++;
   const val = fn();
   try {
     const str = JSON.stringify(val), size = 25000, parts = {};
@@ -212,16 +213,22 @@ function cached_(name, fn) {
 }
 
 // ===================== API 입구 =====================
+// 속도 측정: 요청마다 서버 안에서 걸린 시간을 나눠서 돌려줌 (_t: 인증·준비·처리 ms, 캐시 적중) → 화면 「시스템 설정 › 속도 측정」에서 통신·대기 시간과 나눠 봄
+const T_LOAD_ = Date.now(); let T_CACHE_ = { h: 0, m: 0 };
 function api(token, action, arg) {
   arg = arg || {};
+  const t0 = Date.now(); T_CACHE_ = { h: 0, m: 0 };
   const who = auth_(token);
   if (!who.ok) return who;
   try {
+    const t1 = Date.now();
     ensureAll_();
+    const t2 = Date.now();
     const f = ACTIONS[action];
     if (!f) return { ok: false, msg: '알 수 없는 요청: ' + action };
     const out = f(who, arg);
-    return Object.assign({ ok: true }, out || {});
+    const t3 = Date.now();
+    return Object.assign({ ok: true }, out || {}, { _t: { l: t0 - T_LOAD_, a: t1 - t0, e: t2 - t1, r: t3 - t2, ch: T_CACHE_.h, cm: T_CACHE_.m } });
   } catch (e) {
     return { ok: false, code: 'error', msg: e.message };
   }

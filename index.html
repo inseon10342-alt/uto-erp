@@ -793,6 +793,9 @@ async function run(fn, ...args) {
   }
 }
 const S = { token: null, user: null, source: '엑셀', counts: {}, cat: 'dash', page: 'home', params: {}, cache: {}, busy: 0 };
+// ---------- 속도 측정 (관리자 · 이 창 메모리에만 최근 400건 · 서버로 보내지 않음) ----------
+// 요청마다: 전체 시간 = 서버 처리(인증·준비·처리) + 구글 서버 대기·통신(전체 − 서버 처리) · 화면마다: 메뉴를 누른 뒤 다 그릴 때까지
+const PERF = []; function perfRec(x) { PERF.push(x); if (PERF.length > 400) PERF.splice(0, PERF.length - 400); }
 async function api(action, arg, opt) {
   opt = opt || {};
   const key = action + JSON.stringify(arg || {});
@@ -804,7 +807,9 @@ async function api(action, arg, opt) {
   if (!opt.quiet) { S.busy++; busyBar(); }
   const p = (async () => {
     try {
+      const t0 = performance.now();
       const r = await run('api', S.token, action, arg || {});
+      perfRec({ k: 'api', a: action, ms: Math.round(performance.now() - t0), t: r && r._t, w: write, at: Date.now() }); if (r) delete r._t;
       if (!write && !opt.cache) Object.values(S.cache).forEach((c) => { c.fresh = 0; }); // 다른 종류의 저장일 수 있으니 「방금 받은 결과 유지」를 끔
       if (write && r && r.ok && Array.isArray(r.pre)) { // 저장과 함께 받은 최신 조회 결과를 바로 써서 다시 부르지 않음
         S.cache = {}; const t = Date.now();
@@ -1166,7 +1171,8 @@ async function render() {
   m.innerHTML = `<div class="crumb">${esc(c)} › ${esc(n)}</div><div class="empty">불러오는 중…</div>`;
   if (PC_ONLY.includes(S.page) && isMobile()) { m.innerHTML = `<div class="panel" style="margin-top:12px"><div class="empty" style="padding:40px 20px"><b style="font-size:15px;color:var(--ink)">PC 전용 메뉴입니다</b><br><br>「${esc(n)}」은(는) 넓은 화면에서 쓰도록 만든 메뉴입니다.<br>PC에서 열어 주세요.<br><br><button class="btn" onclick="go('home')">홈으로</button></div></div>`; return; }
   S.rec = []; const tok = S._rtok = (S._rtok || 0) + 1; const lkP = lookups().catch(() => null); if (!TWN) await lkP; // 화면 그리기가 겹치면(앞 요청이 늦게 끝남) 마지막 것만 마무리
-  try { await (PAGES[S.page] || PAGES.home)(m, S.params); if (tok !== S._rtok) return; S.pageCalls = (S.rec || []).slice(0, 6); S.rec = null; if (keepY) SL.to(keepY); SL.sync(); } catch (e) { if (tok !== S._rtok) return; S.rec = null; m.innerHTML = `<div class="crumb">${esc(c)} › ${esc(n)}</div><div class="panel"><div class="empty">${esc(e.message)}<br><br><button class="btn" onclick="render()">다시 시도</button></div></div>`; }
+  const pt0 = performance.now();
+  try { await (PAGES[S.page] || PAGES.home)(m, S.params); if (tok !== S._rtok) return; perfRec({ k: 'page', a: S.page, ms: Math.round(performance.now() - pt0), at: Date.now() }); S.pageCalls = (S.rec || []).slice(0, 6); S.rec = null; if (keepY) SL.to(keepY); SL.sync(); } catch (e) { if (tok !== S._rtok) return; S.rec = null; m.innerHTML = `<div class="crumb">${esc(c)} › ${esc(n)}</div><div class="panel"><div class="empty">${esc(e.message)}<br><br><button class="btn" onclick="render()">다시 시도</button></div></div>`; }
 }
 function head(title, actions) { const [c, n] = pageName(S.page); return `<div class="crumb">${esc(c)} › ${esc(n)}</div><div class="h1row">${S.page !== 'home' ? `<button class="backb" data-back type="button" aria-label="뒤로가기">${ic('back', 16)}<span>뒤로가기</span></button>` : ''}<h1>${esc(title || n)}</h1>${actions || ''}</div>`; }
 function lockNote(what) { return excelLocked() ? `<div class="note">지금은 <b>엑셀이 원본</b>이라 ${what || '이 화면'}의 등록·수정은 엑셀에서 하고 「시스템관리 › 시스템 설정 › 엑셀 가져오기」로 반영합니다. 전환 후에는 여기서 바로 고칩니다.</div>` : ''; }
@@ -2719,6 +2725,26 @@ PAGES.backup = async (m) => {
     $('#ok', md2).onclick = async () => { if (!(await ask({ title: '백업 시점으로 복구', msg: '지금 데이터를 백업 시점으로 되돌립니다. 복구 직전 상태는 자동으로 백업됩니다.', type: '복구', ok: '복구 실행', danger: true }))) return; try { const x = await api('restoreCommit', { id: b.dataset.rs }); md2.remove(); invalidate(); LK = null; toast('복구했습니다. 복구 직전 백업: ' + x.safety); render(); } catch (e) { $('#rm', md2).textContent = e.message; } };
   }));
 };
+// 속도 측정 표: 요청 종류별·화면별 (건수 · 중간값 · 최대) — 「복사」로 글로 옮겨 전달
+function perfSum() {
+  const med = (a) => { if (!a.length) return 0; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; }, mx = (a) => (a.length ? Math.max(...a) : 0);
+  const g = (k) => { const o = {}; PERF.filter((x) => x.k === k).forEach((x) => { (o[x.a] = o[x.a] || []).push(x); }); return o; };
+  const api = Object.entries(g('api')).map(([a, L]) => { const T = L.filter((x) => x.t), srv = T.map((x) => x.t.a + x.t.e + x.t.r);
+    return { a, n: L.length, tot: med(L.map((x) => x.ms)), max: mx(L.map((x) => x.ms)), srv: med(srv), auth: med(T.map((x) => x.t.a)), prep: med(T.map((x) => x.t.e)), run: med(T.map((x) => x.t.r)), net: med(T.map((x) => x.ms - (x.t.a + x.t.e + x.t.r))), hit: T.reduce((t, x) => t + (x.t.ch || 0), 0), miss: T.reduce((t, x) => t + (x.t.cm || 0), 0) }; }).sort((x, y) => y.tot * y.n - x.tot * x.n);
+  const pg = Object.entries(g('page')).map(([a, L]) => ({ a, name: pageName(a)[1], n: L.length, tot: med(L.map((x) => x.ms)), max: mx(L.map((x) => x.ms)) })).sort((x, y) => y.tot - x.tot);
+  return { api, pg, n: PERF.length, since: PERF.length ? new Date(PERF[0].at).toLocaleTimeString('ko-KR') : '' };
+}
+function perfDraw() {
+  const bx = $('#perfBox'); if (!bx) return; const P = perfSum(), s = (v) => (v / 1000).toFixed(1) + '초';
+  bx.innerHTML = !P.n ? '<div class="sub">아직 기록이 없습니다. 평소처럼 메뉴를 몇 군데 다녀온 뒤 다시 열어 보세요.</div>' : `
+    <div class="sub" style="margin-bottom:6px">${esc(P.since)}부터 ${P.n}건 · 숫자는 중간값 (괄호는 가장 느렸던 값)</div>
+    <div class="tbox"><table><thead><tr><th>화면</th><th class="num">횟수</th><th class="num">다 그릴 때까지</th></tr></thead><tbody>${P.pg.map((x) => `<tr><td>${esc(x.name)}</td><td class="num">${x.n}</td><td class="num">${s(x.tot)} <span class="sub">(${s(x.max)})</span></td></tr>`).join('')}</tbody></table></div>
+    <div class="tbox" style="margin-top:10px"><table><thead><tr><th>서버 요청</th><th class="num">횟수</th><th class="num">전체</th><th class="num">구글 대기·통신</th><th class="num">서버 처리</th><th class="num">└ 인증</th><th class="num">└ 준비</th><th class="num">└ 계산</th><th class="num">캐시 적중</th></tr></thead><tbody>${P.api.map((x) => `<tr><td>${esc(x.a)}</td><td class="num">${x.n}</td><td class="num">${s(x.tot)} <span class="sub">(${s(x.max)})</span></td><td class="num">${s(x.net)}</td><td class="num">${s(x.srv)}</td><td class="num">${s(x.auth)}</td><td class="num">${s(x.prep)}</td><td class="num">${s(x.run)}</td><td class="num">${x.hit + x.miss ? x.hit + '/' + (x.hit + x.miss) : '-'}</td></tr>`).join('')}</tbody></table></div>
+    <div style="margin-top:8px;display:flex;gap:6px"><button class="btn sm" id="pfCopy">결과 복사</button><button class="btn sm ghost" id="pfClr">기록 지우기</button><button class="btn sm ghost" id="pfRe">다시 보기</button></div>`;
+  if ($('#pfCopy', bx)) $('#pfCopy', bx).onclick = async () => { const t = ['[속도 측정] ' + APP_VERSION + ' · ' + P.n + '건', '화면: ' + P.pg.map((x) => `${x.name} ${s(x.tot)}(${s(x.max)})×${x.n}`).join(', '), '요청(전체/대기·통신/서버: 인증·준비·계산/캐시): ' + P.api.map((x) => `${x.a} ${s(x.tot)}/${s(x.net)}/${s(x.auth)}·${s(x.prep)}·${s(x.run)}/${x.hit}/${x.hit + x.miss}×${x.n}`).join(', ')].join('\n'); try { await navigator.clipboard.writeText(t); toast('복사했습니다 · 대화창에 붙여 넣어 주세요'); } catch (e) { toast('복사하지 못했습니다', 1); } };
+  if ($('#pfClr', bx)) $('#pfClr', bx).onclick = () => { PERF.length = 0; perfDraw(); };
+  if ($('#pfRe', bx)) $('#pfRe', bx).onclick = perfDraw;
+}
 // ---------- 앱 정보: 현재 버전 · 배포일 · 업데이트 내역 (배포 기록 releases.json 하나를 기준으로 — CHANGELOG.md 도 같은 파일에서 만듦)
 // 화면 빌드(APP_VERSION)와 같은 배포 기록을 찾아 버전·배포일을 보여 줌 → 기록에 없으면 「배포 기록 없음」으로 숨기지 않고 알림
 async function appInfo() {
@@ -2736,8 +2762,9 @@ async function appInfo() {
 }
 PAGES.settings = async (m) => {
   const b = await api('boot'); S.source = b.source; S.counts = b.counts;
-  setTimeout(() => { const x = $('#appInfo'); if (x) x.onclick = appInfo; }, 0);
+  setTimeout(() => { const x = $('#appInfo'); if (x) x.onclick = appInfo; perfDraw(); }, 0);
   m.innerHTML = head('시스템 설정') + `
+  <section class="panel"><div class="ph"><h2>속도 측정</h2><span class="sub">이 창에서 쓴 기록 (새로고침하면 지워짐)</span></div><div class="sec" id="perfBox"></div></section>
   <section class="panel"><div class="ph"><h2>앱 정보</h2><span class="sub">현재 버전 · 배포일 · 업데이트 내역</span></div><div class="sec"><button class="btn" id="appInfo">앱 정보 보기</button></div></section>
   <section class="panel"><div class="ph"><h2>데이터 원본</h2><span class="tag ${S.source === '웹' ? 'g' : 'w'}">지금: ${S.source}</span></div><div class="sec">
     <p style="margin:0 0 8px">${S.source === '엑셀' ? '지금은 <b>통합관리 엑셀이 원본</b>입니다. 엑셀에서 입력하고 아래 「엑셀 가져오기」로 반영합니다. 엑셀에서 오는 표는 웹에서 고칠 수 없습니다(거래명세서·사용자는 예외).' : '지금은 <b>웹이 원본</b>입니다. 웹에서 등록·수정하면 몇 분 안에 통합관리 엑셀(같은 파일)에 자동 저장되어 공유용 모바일 뷰어에도 반영됩니다. <b>엑셀은 보기만 하고 직접 고치지 마세요.</b>'}</p>
@@ -3558,7 +3585,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-10a';
+const APP_VERSION = '2026-12-11a';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
