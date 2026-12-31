@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-31a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-31b'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -417,6 +417,7 @@ const ACTIONS = {
   del: (who, a) => withAfter_(who, a, save_(who, a.t, { id: a.id, 삭제: 'Y' }, a.ver, true)),
   undel: (who, a) => withAfter_(who, a, undel_(who, a)),
   saveDoc: (who, a) => saveDoc_(who, a.doc || {}, a.ver, !!a.issue),
+  ctrSync: (who, a) => ctrSync_(who, a || {}),
   cancelDoc: (who, a) => cancelDoc_(who, a),
   // 관리자
   users: (who) => { need_(who, '관리자'); return users_(); },
@@ -1074,6 +1075,88 @@ function saveDoc_(who, d, ver, issue) {
     TBL_ = {};
     return { doc: next };
   } finally { lock.releaseLock(); }
+}
+// ---------- 계약서 ↔ 용역(계약정보) 연동 ----------
+// 계약서 → 용역: 저장한 계약서 값으로 거래처·현장·계약·회차별 단가·점검 회차를 만들거나 고침 (save_ 를 그대로 써서 검사·변경이력·자동 계산 동일)
+// 지우는 것은 없음: 용역에만 있는 공정·회차는 그대로 두고 알려 줌. dry=true 면 바뀔 내용만 돌려줌 (화면에서 확인 후 실행)
+// 용역 → 계약서: 화면이 계약서를 열 때 연결된 용역 값을 읽어 칸에 반영 (계약정보가 기준)
+function ctrSync_(who, a) {
+  need_(who, '관리자');
+  TBL_ = {};
+  const doc = live_('문서').find((d) => d.id === a.id && d.종류 === '계약서');
+  if (!doc) return { ok: false, msg: '저장한 계약서를 찾지 못했습니다. 먼저 저장하세요.' };
+  let b = {}; try { b = JSON.parse(doc.내용 || '{}'); } catch (e) {}
+  const x = b.입력 || {}, g = x.갑 || {}, plan = Array.isArray(a.plan) ? a.plan : [];
+  const amt = Math.round(num_(x.계약금액)), name = String(b.현장명 || x.공사명 || '').trim();
+  if (!name || !(amt > 0) || !/^\d{4}-\d\d-\d\d$/.test(String(x.계약일 || ''))) return { ok: false, msg: '공사명·계약금액·계약일을 확인하세요.' };
+  if (!plan.length || plan.some((p) => !String(p.k || '').trim() || !(num_(p.횟수) > 0))) return { ok: false, msg: '점검항목마다 공정 이름(예: 지보공)과 횟수를 넣으세요.' };
+  if (plan.reduce((s, p) => s + num_(p.횟수) * num_(p.단가), 0) !== amt) return { ok: false, msg: '공정별 단가 합계가 계약금액과 다릅니다.' };
+  const keys = plan.map((p) => String(p.k).trim()); if (keys.some((k, i) => keys.indexOf(k) !== i)) return { ok: false, msg: '같은 공정 이름이 두 번 있습니다: 한 줄로 합치세요.' };
+  const sp = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), nameKey = (s) => key_(String(s || '').replace(/㈜|\(주\)|주식회사/g, ''));
+  const ops = [], notes = []; // ops: [표, id 또는 '', 바꿀 값, 설명]
+  // 1) 거래처 (갑)
+  let P = doc.거래처id ? byId_('거래처')[doc.거래처id] : null;
+  const biz = digits_(g.사업자번호);
+  if (!P && biz) P = live_('거래처').find((p) => digits_(p.사업자번호) === biz) || null;
+  if (!P && g.상호) P = live_('거래처').find((p) => nameKey(p.거래처명) === nameKey(g.상호)) || null;
+  const pRow = { 대표자: sp(g.대표자), 사업자번호: sp(g.사업자번호), 주소: sp(g.주소), 전화: sp(g.전화) };
+  if (P) {
+    const ch = {}; Object.keys(pRow).forEach((k) => { if (pRow[k] && (k === '사업자번호' ? digits_(P[k]) !== digits_(pRow[k]) : sp(P[k]) !== pRow[k])) ch[k] = pRow[k]; });
+    if (g.상호 && nameKey(P.거래처명) !== nameKey(g.상호)) ch.거래처명 = sp(g.상호);
+    if (Object.keys(ch).length) ops.push(['거래처', P.id, ch, `거래처 「${P.거래처명}」 고침: ` + Object.keys(ch).map((k) => `${k} ${sp(P[k]) || '(빈칸)'} → ${ch[k]}`).join(', ')]);
+  } else if (g.상호) ops.push(['거래처', '', Object.assign({ 거래처명: sp(g.상호), 구분: '시공사' }, pRow), `거래처 새로 등록: ${sp(g.상호)}`]);
+  // 2) 현장·계약
+  const C = doc.계약id ? byId_('계약')[doc.계약id] : null;
+  if (doc.계약id && !C) return { ok: false, msg: '연결된 용역을 찾지 못했습니다 (삭제되었을 수 있음). 계약서의 「용역」 선택을 확인하세요.' };
+  const vat = Math.round(amt * 0.1), addr = sp(x.공사위치), gu = (addr.match(/([가-힣]+구)(\s|$)/) || [])[1] || '';
+  let S = C ? byId_('현장')[C.현장id] : live_('현장').find((s) => key_(s.현장명) === key_(name)) || null;
+  if (S) { if (addr && sp(S.주소) !== addr) ops.push(['현장', S.id, { 주소: addr }, `현장 「${S.현장명}」 주소: ${sp(S.주소) || '(빈칸)'} → ${addr}`]); }
+  else ops.push(['현장', '', { 현장명: name, 주소: addr, 관할구: gu }, `현장 새로 등록: ${name}`]);
+  if (C) {
+    const ch = {};
+    if (sp(C.계약명) !== name) ch.계약명 = name;
+    if (String(C.계약일 || '') !== x.계약일) ch.계약일 = x.계약일;
+    if (num_(C.공급가) !== amt) Object.assign(ch, { 공급가: amt, 부가세: vat, 계약금: amt + vat }); // 계약금(VAT 포함)이 기준이라 함께 바꿈
+    if (P && C.시공사id !== P.id) ch.시공사id = P.id;
+    if (Object.keys(ch).length) ops.push(['계약', C.id, ch, `용역 ${C.연도}-${C.No} 고침: ` + Object.keys(ch).filter((k) => k !== '부가세' && k !== '계약금').map((k) => `${k === '시공사id' ? '시공사' : k} ${k === '공급가' ? Number(C[k]).toLocaleString() + ' → ' + amt.toLocaleString() : k === '시공사id' ? '→ ' + P.거래처명 : (C[k] || '(빈칸)') + ' → ' + ch[k]}`).join(', ')]);
+  } else {
+    const yr = +x.계약일.slice(0, 4), no = live_('계약').filter((c) => c.연도 === yr).reduce((m, c) => Math.max(m, c.No || 0), 0) + 1;
+    ops.push(['계약', '', { 계약명: name, 계약일: x.계약일, 연도: yr, No: no, 공급가: amt, 부가세: vat, 계약금: amt + vat, VAT기준: '별도' }, `용역 새로 등록: ${yr}-${no} ${name} (공급가 ${amt.toLocaleString()}원)`]);
+  }
+  // 3) 회차별 단가 · 4) 점검 회차
+  const cid = C ? C.id : '', U = cid ? live_('단가').filter((u) => u.계약id === cid) : [], I = cid ? live_('점검').filter((i) => i.계약id === cid) : [];
+  plan.forEach((p) => {
+    const k = String(p.k).trim(), n = Math.round(num_(p.횟수)), price = Math.round(num_(p.단가)), u = U.find((r) => key_(procKey_(r.항목)) === key_(k));
+    const have = I.filter((i) => key_(procKey_(i.항목)) === key_(k)), names = [];
+    for (let j = 1; names.length < Math.max(0, n - have.length) && j < 200; j++) { const nm = k + j + '차'; if (!have.some((i) => key_(i.항목) === key_(nm))) names.push(nm); }
+    const all = have.map((i) => i.항목).concat(names);
+    if (u) { const ch = {}; if (num_(u.단가) !== price) ch.단가 = price; if (num_(u.횟수) !== n) ch.횟수 = n; if (Object.keys(ch).length) ops.push(['단가', u.id, ch, `회차별 단가 「${k}」: ` + Object.keys(ch).map((q) => `${q} ${num_(u[q]).toLocaleString()} → ${ch[q].toLocaleString()}`).join(', ')]); }
+    else ops.push(['단가', '', { 항목: k, 단가: price, 횟수: n, 회차: all.join(', ') }, `회차별 단가 등록: ${k} ${price.toLocaleString()}원 × ${n}회`]);
+    names.forEach((nm) => ops.push(['점검', '', { 항목: nm }, `점검 회차 추가: ${nm}`]));
+    if (have.length > n) notes.push(`「${k}」 점검 회차가 용역에 ${have.length}개 있어 계약서 횟수(${n})보다 많습니다. 지우지 않고 그대로 둡니다.`);
+  });
+  U.filter((u) => !keys.some((k) => key_(procKey_(u.항목)) === key_(k))).forEach((u) => notes.push(`용역에만 있는 공정 「${u.항목}」은 그대로 둡니다 (계약서에는 없음).`));
+  if (a.dry) return { ops: ops.map((o) => o[3]), notes, link: { 계약id: cid, 현장id: S ? S.id : '', 거래처id: P ? P.id : '' } };
+  // 실행: 순서대로 save_ (중간에 막히면 거기까지 한 내용과 사유를 돌려줌)
+  const done = []; let pid = P ? P.id : '', sid = S ? S.id : '', cid2 = cid;
+  for (const [t, id, row, label] of ops) {
+    TBL_ = {};
+    const cur = id ? live_(t).find((r) => r.id === id) : null, r = Object.assign({}, row, id ? { id } : {});
+    if (t === '계약' && !id) Object.assign(r, { 현장id: sid, 시공사id: pid, 발주처id: pid });
+    if ((t === '단가' || t === '점검') && !id) r.계약id = cid2;
+    let res; try { res = save_(who, t, r, cur ? cur.버전 : 0); } catch (e) { res = { ok: false, msg: e.message }; }
+    if (!res || res.ok === false) return { ok: false, msg: `${label} — ${(res && res.msg) || '저장하지 못했습니다'}`, done };
+    const nid = (res.row && res.row.id) || id;
+    if (t === '거래처') pid = nid; if (t === '현장') sid = nid; if (t === '계약') cid2 = nid;
+    done.push(label);
+  }
+  // 계약서에 연결 기록
+  TBL_ = {}; const cur = live_('문서').find((d) => d.id === doc.id);
+  if (cur && (cur.계약id !== cid2 || cur.현장id !== sid || cur.거래처id !== pid)) {
+    const r2 = saveDoc_(who, { id: cur.id, 종류: '계약서', 일자: cur.일자, 현장명: b.현장명, 계약id: cid2, 현장id: sid, 거래처id: pid, 입력: x, 메모: b.메모 || '' }, cur.버전);
+    if (r2 && r2.ok === false) return { ok: false, msg: '용역은 반영했지만 계약서 연결 기록에 실패했습니다: ' + r2.msg, done };
+  }
+  return { done, notes, link: { 계약id: cid2, 현장id: sid, 거래처id: pid } };
 }
 // 발행된 문서 취소 (세금계산서를 다른 거래처로 재발행할 때 등): 문서는 지우지 않고 상태만 「취소」 · 번호·내용 그대로 · 사유와 취소일은 내용에 기록
 // ===== 거래명세서 ↔ 세금계산서(청구) 연결 =====

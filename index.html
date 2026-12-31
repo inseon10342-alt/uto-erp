@@ -1883,7 +1883,7 @@ async function contractDetail(el, id, openCalc) {
   const reload = () => { invalidate(); contractDetail(el, id); };
   const left = Math.max(0, c.계약금 - c.수금 - c.대기);
   el.innerHTML = `<div class="dhead"><div class="sub">${esc(c.id.slice(1))} · ${c.연도}년${c.용역코드 ? ' · 용역코드 ' + esc(c.용역코드) : ''}</div><h2>${esc(c.계약명)}</h2><div style="margin-top:4px">${stTag(c.상태)}</div>
-    <div class="acts">${editBtn('계약', '계약 수정', 'sm', 'id="editC"')}${editBtn('청구', c.상태 === '진행중' ? '청구·입금 등록' : '추가 입금 등록', 'sm', 'id="addB"')}<button class="btn sm" id="mkTS">거래명세서</button><button class="btn sm" data-site="${esc(c.현장id)}">현장 보기</button>${c.상태 === '진행중' ? '' : `<button class="btn sm" id="goFinal">종합보고서${r.final ? ' · ' + esc(r.final.상태) : ''}</button>`}${editBtn('계약', c.상태 === '진행중' ? '완료 처리' : '진행으로 복원', 'sm', 'id="setSt" data-eh=""')}${histBtn('계약', c.id)}</div><button class="tbtn x" id="closeD" aria-label="닫기">${ic('x', 18)}</button></div>
+    <div class="acts">${editBtn('계약', '계약 수정', 'sm', 'id="editC"')}${editBtn('청구', c.상태 === '진행중' ? '청구·입금 등록' : '추가 입금 등록', 'sm', 'id="addB"')}<button class="btn sm" id="mkTS">거래명세서</button><button class="btn sm" id="mkCD">계약서</button><button class="btn sm" data-site="${esc(c.현장id)}">현장 보기</button>${c.상태 === '진행중' ? '' : `<button class="btn sm" id="goFinal">종합보고서${r.final ? ' · ' + esc(r.final.상태) : ''}</button>`}${editBtn('계약', c.상태 === '진행중' ? '완료 처리' : '진행으로 복원', 'sm', 'id="setSt" data-eh=""')}${histBtn('계약', c.id)}</div><button class="tbtn x" id="closeD" aria-label="닫기">${ic('x', 18)}</button></div>
     ${c.상태지정 ? `<div class="note" style="margin:8px 0 0">직접 ${c.상태지정 === '완료' ? '완료 처리' : '진행으로 복원'}한 용역입니다 (수금 기준 자동 판정 대신 이 상태를 유지). ${can(WR.계약) && !excelLocked() ? '<a href="#" id="stAuto">자동 판정으로 되돌리기</a>' : ''}</div>` : ''}
     <div class="sec"><div class="money3"><div><span>계약금 (VAT 포함)</span><b>${won(c.계약금)}</b></div><div><span>수금 ${pct(c.수금률)}</span><b class="ok">${won(c.수금)}</b></div><div><span>남은 금액</span><b>${won(c.잔여)}</b></div></div>
       <div style="margin-top:6px">${hbar([['수금', c.수금, 'var(--done)'], ['입금 대기', c.대기, 'var(--prog)'], ['청구 전', left, 'var(--line)']])}</div>
@@ -1902,6 +1902,7 @@ async function contractDetail(el, id, openCalc) {
   $('#addB', el).onclick = () => openForm('청구', { 계약id: id, 발행일: today() }, reload);
   $$('[data-eb]', el).forEach((b) => (b.onclick = () => openForm('청구', r.invoices.find((x) => x.id === b.dataset.eb), reload)));
   $('#mkTS', el).onclick = () => go('statement', { contract: id });
+  $('#mkCD', el).onclick = () => go('cdoc', { contract: id }); // 이 용역의 계약서 (없으면 용역 값으로 새로 작성)
   if ($('#rndFix', el)) $('#rndFix', el).onclick = () => rndModal([c], r.items.map((x) => Object.assign({ 계약id: id }, x)), reload, r.deletedItems || []);
   const setSt = async (v, msg) => { if (!(await ask({ title: msg[0], msg: msg[1], ok: msg[0] }))) return;
     const row = { id, 상태지정: v }; if (v) row.상태 = v; if (v === '완료' && !c.완료일) row.완료일 = today();
@@ -3568,10 +3569,14 @@ PAGES.reviews = async (m) => {
 // 한글 파일 처리는 contract/contract-fill.mjs (전달받은 모듈) 그대로 사용 · 화면은 값 입력·미리보기·저장만
 // 을(유토) 정보는 시스템 설정의 「거래명세서 공급자 정보」에서 받음 (입금계좌는 기타사항의 「입금계좌:」 줄) → 템플릿·저장소에 계좌가 남지 않음
 const CDOC_ITEMS = [ // 실제 계약서에 쓴 문구 (전달서 3장) · 다른 공종 문구는 확정 전이라 넣지 않음
-  { 본문명: '높이 5m 이상 거푸집 및 동바리', 표명: '높이 5m이상 거푸집 및 동바리', 횟수: 2, 점검시기: '타설 단면이 가장 큰 구간, 설치 높이가 가장 큰 구간 설치 완료시', k: /거푸집|동바리/ },
-  { 본문명: '높이 2m 이상 흙막이 지보공', 표명: '높이 2m이상 흙막이 지보공', 횟수: 2, 점검시기: '지보공 최초 설치 완료시, 지보공 설치 완료 말기단계시', k: /흙막이/ },
-  { 본문명: '현장조립복합가설구조물(합벽)', 표명: '현장조립복합가설구조물(합벽)', 횟수: 2, 점검시기: '조립·설치 최초 완료시, 가설구조물 사용 말기단계시', k: /합벽|복합가설/ },
+  { 공정: '동바리', 본문명: '높이 5m 이상 거푸집 및 동바리', 표명: '높이 5m이상 거푸집 및 동바리', 횟수: 2, 점검시기: '타설 단면이 가장 큰 구간, 설치 높이가 가장 큰 구간 설치 완료시', k: /거푸집|동바리/ },
+  { 공정: '지보공', 본문명: '높이 2m 이상 흙막이 지보공', 표명: '높이 2m이상 흙막이 지보공', 횟수: 2, 점검시기: '지보공 최초 설치 완료시, 지보공 설치 완료 말기단계시', k: /흙막이/ },
+  { 공정: '합벽', 본문명: '현장조립복합가설구조물(합벽)', 표명: '현장조립복합가설구조물(합벽)', 횟수: 2, 점검시기: '조립·설치 최초 완료시, 가설구조물 사용 말기단계시', k: /합벽|복합가설/ },
 ];
+// 공정 이름 = 용역관리(점검 회차 「지보공1차」, 회차별 단가 「지보공」)에서 쓰는 짧은 이름. 계약서 문구에서 짐작, 모르면 직접 입력
+const CDOC_PROC = [[/천공|항타|항발/, '천공기'], [/흙막이|지보공/, '지보공'], [/거푸집|동바리/, '동바리'], [/합벽|복합가설/, '합벽'], [/굴착/, '굴착'], [/타워/, '타워'], [/비계/, '비계'], [/갱폼/, '갱폼']];
+const cdocProc = (it) => it.공정 || (CDOC_PROC.find(([re]) => re.test((it.본문명 || '') + ' ' + (it.표명 || ''))) || [])[1] || '';
+const cdocName = (s) => String(s || '').trim().replace(/^(서울(특별)?시\s*)?[가-힣]+구\s+(?=[가-힣0-9]+(동|가|로|길)\s)/, '').replace(/\s*정기안전점검\s*용역$/, ''); // contract-fill.mjs 의 용역명 규칙과 같음
 let CF_MOD = null;
 const cfMod = () => (CF_MOD = CF_MOD || import('./contract/contract-fill.mjs').catch((e) => { CF_MOD = null; throw new Error('계약서 기능을 불러오지 못했습니다. 새로고침 후 다시 해 보세요. (' + e.message + ')'); }));
 function ctrEul(co) {
@@ -3579,22 +3584,24 @@ function ctrEul(co) {
   return { 상호: String(co.상호 || '').replace(/\s*\n\s*/g, '').trim(), 대표자: one(co.대표), 사업자번호: one(co.사업자번호), 주소: one(co.주소), 전화: one(co.전화), 계좌: m ? m[1].trim() : '' };
 }
 PAGES.cdoc = async (m, p) => {
-  const [L, CF] = await Promise.all([lookups(), cfMod()]), eul = ctrEul(L.company), canW = can(WR.문서);
+  const [L, CF] = await Promise.all([lookups(), cfMod()]), eul = ctrEul(L.company), canW = can(WR.문서), canSync = can('관리자');
   const num = (v) => Number(String(v ?? '').replace(/[^\d.-]/g, '')) || 0;
   const blank = () => ({ 공사명: '', 공사위치: '', 연면적: '', 지하층: '', 지상층: '', 계약금액: '', 계약일: today(), 용역시작일: '', 갑: { 상호: '', 대표자: '', 사업자번호: '', 주소: '', 전화: '' }, 점검항목: CDOC_ITEMS.map(({ k, ...it }) => Object.assign({ 단가: '' }, it)) });
   let doc = { id: '', 버전: 0, 계약id: p.contract || '', 현장id: '', 거래처id: '' }, x = blank();
+  if (p.contract && !p.doc) { const ex = (await api('docs', { 종류: '계약서' })).docs.find((d) => d.계약id === p.contract); if (ex) { go('cdoc', { doc: ex.id }); return; } }
   if (p.doc) {
     const r = await api('doc', { id: p.doc });
     if (!r.doc || r.doc.종류 !== '계약서') throw new Error('계약서를 찾지 못했습니다.');
     let b = {}; try { b = JSON.parse(r.doc.내용 || '{}'); } catch (e) {}
-    const s = b.입력 || {}; x = Object.assign(blank(), s, { 갑: Object.assign(blank().갑, s.갑 || {}), 점검항목: (s.점검항목 || []).map((it) => Object.assign({ 단가: '' }, it)) });
+    const s = b.입력 || {}; x = Object.assign(blank(), s, { 갑: Object.assign(blank().갑, s.갑 || {}), 점검항목: (s.점검항목 || []).map((it) => Object.assign({ 단가: '' }, it, { 공정: cdocProc(it) })) });
     doc = Object.assign(doc, { 계약id: r.doc.계약id || '', 현장id: r.doc.현장id || '', 거래처id: r.doc.거래처id || '' });
-    if (p.copy) x.계약일 = today(); else Object.assign(doc, { id: r.doc.id, 버전: r.doc.버전, 수정일: r.doc.수정일, 수정자: r.doc.수정자 });
+    if (p.copy) { x.계약일 = today(); doc.계약id = ''; doc.현장id = ''; } else Object.assign(doc, { id: r.doc.id, 버전: r.doc.버전, 수정일: r.doc.수정일, 수정자: r.doc.수정자 });
   }
   const f = (k, label, v, o = {}) => `<label class="${o.full ? 'full' : ''}"><span>${label}${o.req ? ' <b class="req">*</b>' : ''}</span><input class="inp" data-x="${k}" value="${esc(v ?? '')}" ${o.type ? `type="${o.type}"` : ''} placeholder="${esc(o.ph || '')}" ${o.num ? 'inputmode="numeric"' : ''}></label>`;
   const cOpts = L.contracts.slice().sort((a, b) => (a.상태 === '진행중' ? 0 : 1) - (b.상태 === '진행중' ? 0 : 1) || String(b.id).localeCompare(String(a.id)));
   m.innerHTML = head('계약서 작성', `${doc.id ? `<button class="btn" id="cdCopy">복사해서 새로 작성</button><button class="btn" id="cdNew">새로 작성</button>` : ''}${canW ? '<button class="btn" id="cdSave">저장</button>' : ''}<button class="btn pri" id="cdDown">${ic('down', 15)} 한글 계약서 내려받기</button>`) + `
   ${doc.id ? `<div class="note info">저장한 계약서 · 마지막 수정 ${esc(doc.수정일 || '')}</div>` : p.copy ? '<div class="note info">복사한 내용입니다. 저장하면 새 계약서로 남습니다 (원래 계약서는 그대로).</div>' : ''}
+  <div class="note" id="cdLink" style="background:transparent;border-style:dashed"></div><div id="cdPull"></div>
   <div class="cdsplit"><div>
   <section class="panel"><div class="ph"><h2>불러오기</h2><span class="sub">고르면 아래 칸을 채웁니다 (고친 뒤 저장)</span></div><div class="sec fg">
     <label><span>용역 (등록된 계약)</span><select class="inp" id="cdC"><option value="">선택 안 함</option>${cOpts.map((c) => `<option value="${esc(c.id)}" ${c.id === doc.계약id ? 'selected' : ''}>${esc(c.n)} (${esc(String(c.id).slice(1))} · ${esc(c.상태 || '')})</option>`).join('')}</select></label>
@@ -3608,18 +3615,18 @@ PAGES.cdoc = async (m, p) => {
   <section class="panel"><div class="ph"><h2>계약 조건</h2></div><div class="sec fg">
     ${f('계약금액', '계약금액 (VAT 별도)', x.계약금액 === '' ? '' : won(x.계약금액), { req: 1, num: 1, ph: '예: 6,892,500' })}${f('계약일', '계약일', x.계약일, { req: 1, type: 'date' })}${f('용역시작일', '용역시작일 (비우면 계약일)', x.용역시작일, { type: 'date' })}</div></section>
   <section class="panel"><div class="ph"><h2>점검항목</h2><span class="sub">단가를 비우면 자동 배분 · 직접 넣을 때는 모든 줄에</span></div>
-    <div class="tbox"><table class="mini" style="table-layout:fixed;min-width:640px"><colgroup><col style="width:25%"><col style="width:22%"><col style="width:56px"><col><col style="width:100px"><col style="width:40px"></colgroup><thead><tr><th>제3조 이름 (본문명)</th><th>제4조 표 이름 (표명)</th><th>횟수</th><th>점검시기 (쉼표로 구분)</th><th>단가 (선택)</th><th></th></tr></thead><tbody id="cdI"></tbody></table></div>
+    <div class="tbox"><table class="mini" style="table-layout:fixed;min-width:720px"><colgroup><col style="width:84px"><col style="width:23%"><col style="width:20%"><col style="width:56px"><col><col style="width:100px"><col style="width:40px"></colgroup><thead><tr><th title="용역관리에서 쓰는 짧은 이름 (점검 회차 「지보공1차」)">공정</th><th>제3조 이름 (본문명)</th><th>제4조 표 이름 (표명)</th><th>횟수</th><th>점검시기 (쉼표로 구분)</th><th>단가 (선택)</th><th></th></tr></thead><tbody id="cdI"></tbody></table></div>
     <div class="sec" style="display:flex;gap:6px;flex-wrap:wrap">${CDOC_ITEMS.map((it, i) => `<button class="btn sm" data-addi="${i}">+ ${esc(it.본문명)}</button>`).join('')}<button class="btn sm ghost" data-addi="">+ 빈 줄</button></div></section>
   </div><section class="panel cdprev"><div class="ph"><h2>미리보기</h2><span class="sub">내려받을 계약서에 들어가는 값</span></div><div class="sec" id="cdV"></div></section></div>`;
   bindCommon(m);
   const drawItems = () => {
-    $('#cdI').innerHTML = x.점검항목.map((it, i) => `<tr><td><input class="inp" data-i="${i}" data-k="본문명" value="${esc(it.본문명)}"></td><td><input class="inp" data-i="${i}" data-k="표명" value="${esc(it.표명)}"></td><td><input class="inp" data-i="${i}" data-k="횟수" inputmode="numeric" value="${esc(it.횟수)}"></td><td><input class="inp" data-i="${i}" data-k="점검시기" value="${esc(it.점검시기 || '')}"></td><td><input class="inp" data-i="${i}" data-k="단가" inputmode="numeric" value="${it.단가 === '' || it.단가 == null ? '' : esc(won(it.단가))}" placeholder="자동"></td><td><button class="btn sm ghost" data-deli="${i}" title="이 줄 빼기">✕</button></td></tr>`).join('') || '<tr><td colspan="6" class="sub">점검항목을 추가하세요</td></tr>';
+    $('#cdI').innerHTML = x.점검항목.map((it, i) => `<tr><td><input class="inp" data-i="${i}" data-k="공정" value="${esc(it.공정 || '')}" placeholder="예: 지보공"></td><td><input class="inp" data-i="${i}" data-k="본문명" value="${esc(it.본문명)}"></td><td><input class="inp" data-i="${i}" data-k="표명" value="${esc(it.표명)}"></td><td><input class="inp" data-i="${i}" data-k="횟수" inputmode="numeric" value="${esc(it.횟수)}"></td><td><input class="inp" data-i="${i}" data-k="점검시기" value="${esc(it.점검시기 || '')}"></td><td><input class="inp" data-i="${i}" data-k="단가" inputmode="numeric" value="${it.단가 === '' || it.단가 == null ? '' : esc(won(it.단가))}" placeholder="자동"></td><td><button class="btn sm ghost" data-deli="${i}" title="이 줄 빼기">✕</button></td></tr>`).join('') || '<tr><td colspan="7" class="sub">점검항목을 추가하세요</td></tr>';
     $$('#cdI [data-i]').forEach((el) => (el.oninput = () => { const it = x.점검항목[+el.dataset.i], k = el.dataset.k; it[k] = k === '횟수' || k === '단가' ? el.value.replace(/[^\d]/g, '') : el.value; preview(); }));
     $$('#cdI [data-deli]').forEach((b) => (b.onclick = () => { x.점검항목.splice(+b.dataset.deli, 1); drawItems(); preview(); }));
   };
   const int = (v) => (String(v ?? '').replace(/[^\d]/g, '') === '' ? undefined : Number(String(v).replace(/[^\d]/g, '')));
   const input = () => ({ 공사명: x.공사명, 공사위치: x.공사위치, 연면적: String(x.연면적 || '').trim(), 지하층: int(x.지하층), 지상층: int(x.지상층), 계약금액: int(x.계약금액), 계약일: x.계약일, 용역시작일: x.용역시작일 || undefined,
-    갑: Object.assign({}, x.갑), 점검항목: x.점검항목.map((it) => { const o = { 본문명: it.본문명, 표명: it.표명, 횟수: int(it.횟수), 점검시기: it.점검시기 || '' }; if (int(it.단가) != null) o.단가 = int(it.단가); return o; }) });
+    갑: Object.assign({}, x.갑), 점검항목: x.점검항목.map((it) => { const o = { 공정: String(it.공정 || '').trim(), 본문명: it.본문명, 표명: it.표명, 횟수: int(it.횟수), 점검시기: it.점검시기 || '' }; if (int(it.단가) != null) o.단가 = int(it.단가); return o; }) });
   const DUMMY = (() => { for (let d = 0; d < 10; d++) { const s = '123456789' + d, k = [1, 3, 7, 1, 3, 7, 1, 3, 5].reduce((a, w, i) => a + w * s[i], 0) + Math.floor(s[8] * 5 / 10); if ((10 - k % 10) % 10 === d) return s; } })();
   let last = { errs: ['확인 중'] };
   const preview = () => {
@@ -3641,38 +3648,82 @@ PAGES.cdoc = async (m, p) => {
   };
   $$('[data-x]', m).forEach((el) => (el.oninput = () => { const k = el.dataset.x; if (k.startsWith('갑.')) x.갑[k.slice(2)] = el.value; else x[k] = el.value; preview(); }));
   $('[data-x="계약금액"]').onblur = (e) => { const n = int(e.target.value); e.target.value = n == null ? '' : won(n); };
-  $$('[data-addi]', m).forEach((b) => (b.onclick = () => { const it = b.dataset.addi === '' ? { 본문명: '', 표명: '', 횟수: 2, 점검시기: '' } : (({ k, ...o }) => o)(CDOC_ITEMS[+b.dataset.addi]); x.점검항목.push(Object.assign({ 단가: '' }, it)); drawItems(); preview(); }));
+  $$('[data-addi]', m).forEach((b) => (b.onclick = () => { const it = b.dataset.addi === '' ? { 공정: '', 본문명: '', 표명: '', 횟수: 2, 점검시기: '' } : (({ k, ...o }) => o)(CDOC_ITEMS[+b.dataset.addi]); x.점검항목.push(Object.assign({ 단가: '' }, it)); drawItems(); preview(); }));
   const setV = (k, v) => { const el = $(`[data-x="${k}"]`); if (el) el.value = v ?? ''; if (k.startsWith('갑.')) x.갑[k.slice(2)] = v ?? ''; else x[k] = v ?? ''; };
   const fillP = (pid) => { const q = L.partners.find((z) => z.id === pid); if (!q) return; doc.거래처id = pid; $('#cdP').value = pid; setV('갑.상호', q.n); setV('갑.대표자', q.대표자); setV('갑.사업자번호', q.biz); setV('갑.주소', q.주소); setV('갑.전화', q.전화); };
   $('#cdP').onchange = (e) => { if (e.target.value) fillP(e.target.value); else doc.거래처id = ''; preview(); };
+  // 용역(계약정보) → 계약서: 연결된 용역의 현재 값을 칸에 반영. 계약정보가 기준이고, 바뀐 값은 목록으로 알림
+  const nk = (s) => String(s || '').replace(/㈜|\(주\)|주식회사|\s/g, '');
+  const pull = async (cid, quietSame) => {
+    const r = await api('contract', { id: cid }), c = r.contract || {}, site = L.sites.find((s) => s.id === c.현장id), ch = [];
+    const put = (k, v, label, same) => { const cur = k.startsWith('갑.') ? x.갑[k.slice(2)] : x[k]; if (v == null || v === '' || (same ? same(cur, v) : String(cur ?? '') === String(v))) return; ch.push(`${label}: ${cur === '' || cur == null ? '(빈칸)' : cur} → ${v}`); setV(k, v); };
+    doc.계약id = cid; doc.현장id = c.현장id || ''; $('#cdC').value = cid;
+    put('공사명', c.계약명, '공사명', (a, b) => cdocName(a) === cdocName(b));
+    if (site) put('공사위치', site.주소, '공사위치');
+    if (num(c.공급가) && num(x.계약금액) !== num(c.공급가)) { ch.push(`계약금액: ${x.계약금액 === '' ? '(빈칸)' : won(num(x.계약금액))} → ${won(num(c.공급가))}`); setV('계약금액', won(num(c.공급가))); }
+    put('계약일', c.계약일, '계약일');
+    const pid = c.시공사id || c.발주처id, q = L.partners.find((z) => z.id === pid);
+    if (q) { doc.거래처id = q.id; $('#cdP').value = q.id; put('갑.상호', q.n, '갑 상호', (a, b) => nk(a) === nk(b)); put('갑.대표자', q.대표자, '갑 대표자', (a, b) => String(a).replace(/\s/g, '') === String(b).replace(/\s/g, ''));
+      put('갑.사업자번호', q.biz, '갑 사업자번호', (a, b) => String(a).replace(/\D/g, '') === String(b).replace(/\D/g, '')); put('갑.주소', q.주소, '갑 주소'); put('갑.전화', q.전화, '갑 전화'); }
+    // 점검항목: 회차별 단가(공정·횟수·단가) 기준, 없으면 등록된 점검 회차를 공정별로 셈. 계약서 문구(본문명·표명·점검시기)는 그대로 두고 횟수·단가만 맞춤
+    const G = []; (r.prices || []).forEach((u) => { const k = UP.procKey(u.항목); let e = G.find((z) => z.k === k); if (!e) G.push((e = { k, n: 0, 단가: num(u.단가) })); e.n += num(u.횟수) || 0; });
+    if (!G.length) (r.items || []).forEach((it) => { const k = UP.procKey(it.항목); let e = G.find((z) => z.k === k); if (!e) G.push((e = { k, n: 0, 단가: 0 })); e.n++; });
+    if (G.length) {
+      const items = x.점검항목;
+      G.forEach((e) => {
+        const gk = cdocProc({ 본문명: e.k }); // 용역 이름이 길게 적힌 경우(예: 「흙막이 지보공」)도 같은 공정으로
+        let it = items.find((z) => (z.공정 || cdocProc(z)) === e.k) || items.find((z) => gk && (z.공정 || cdocProc(z)) === gk && !G.some((o) => o.k === (z.공정 || cdocProc(z))));
+        if (!it) { const def = CDOC_ITEMS.find((z) => z.공정 === e.k || z.공정 === gk); it = Object.assign({ 단가: '' }, def ? (({ k, ...o }) => o)(def) : { 공정: e.k, 본문명: e.k, 표명: e.k, 점검시기: '' }, { 횟수: e.n || 2 }); items.push(it); ch.push(`점검항목 추가: ${e.k} ${e.n}회`); }
+        it.공정 = e.k; if (e.n && num(it.횟수) !== e.n) { ch.push(`${e.k} 횟수: ${it.횟수} → ${e.n}`); it.횟수 = e.n; }
+      });
+      // 단가: 용역의 단가가 자동 배분과 같으면 비워 둠(자동), 다르면 모든 줄에 용역 단가를 넣음
+      const tot = num(x.계약금액), auto = tot ? CF.allocateUnitPrices(tot, items.map((z) => num(z.횟수))) : null;
+      const db = items.map((z) => (G.find((e) => e.k === z.공정) || {}).단가 || 0);
+      const dbSum = db.reduce((t, v, i) => t + v * num(items[i].횟수), 0);
+      if (db.every((v) => v > 0) && dbSum !== tot) { if (items.some((z) => z.단가 !== '' && z.단가 != null)) { items.forEach((z) => { z.단가 = ''; }); } ch.push(`용역의 회차별 단가 합계(${won(dbSum)})가 계약금액과 달라 단가를 자동 배분으로 계산합니다 (저장하면 용역 단가도 맞춰집니다)`); }
+      else if (db.every((v) => v > 0)) { const same = auto && db.every((v, i) => v === auto[i]); items.forEach((z, i) => { const nv = same ? '' : db[i]; if (String(z.단가 || '') !== String(nv)) { if (!same) ch.push(`${z.공정} 단가: ${z.단가 ? won(z.단가) : '자동'} → ${won(nv)}`); z.단가 = nv; } }); }
+      drawItems();
+    }
+    drawLink(c); preview();
+    if (ch.length) $('#cdPull').innerHTML = `<div class="note info"><b>용역 정보에서 바뀐 값을 반영했습니다</b> (저장하면 계약서에도 남습니다)<br>${ch.map(esc).join('<br>')}</div>`;
+    else if (!quietSame) $('#cdPull').innerHTML = '';
+    return ch;
+  };
+  const drawLink = (c) => {
+    const box = $('#cdLink'); if (!box) return;
+    box.innerHTML = doc.계약id ? `<span class="tag g">용역과 연결됨</span> ${esc(c ? `${c.연도}-${c.No} ${c.계약명}` : (L.contracts.find((z) => z.id === doc.계약id) || {}).n || '')} <a href="#" id="cdGoC">용역 보기</a><span class="sub"> · ${canSync ? '저장하면 바뀐 값을 용역(계약·회차별 단가·점검 회차·거래처)에도 반영합니다' : '용역 반영은 관리자만 할 수 있습니다'}</span>`
+      : `<span class="tag">용역과 연결 안 됨</span><span class="sub"> · ${canSync ? '저장하면 새 용역으로 등록할지 묻습니다 (등록된 용역이면 위에서 고르세요)' : '용역 등록은 관리자만 할 수 있습니다'}</span>`;
+    if ($('#cdGoC')) $('#cdGoC').onclick = (e) => { e.preventDefault(); go(((L.contracts.find((z) => z.id === doc.계약id) || {}).상태 || '진행중') === '진행중' ? 'contracts' : 'done', { id: doc.계약id }); };
+  };
   $('#cdC').onchange = async (e) => {
-    const cid = e.target.value; doc.계약id = cid; if (!cid) { preview(); return; }
-    try {
-      const r = await api('contract', { id: cid }), c = r.contract || {}, site = L.sites.find((s) => s.id === c.현장id);
-      doc.현장id = c.현장id || '';
-      setV('공사명', c.계약명 || ''); if (site && site.주소) setV('공사위치', site.주소);
-      if (num(c.공급가)) { setV('계약금액', won(num(c.공급가))); } if (c.계약일) setV('계약일', c.계약일);
-      const pid = c.시공사id || c.발주처id; if (pid) fillP(pid);
-      // 점검항목: 회차별 단가(공종·횟수·단가)가 있으면 그것으로, 없으면 등록된 점검 회차를 공종별로 셈. 문구는 아는 공종만 기본 문구, 나머지는 등록된 이름 그대로
-      const g = {}; (r.prices || []).forEach((u) => { const k = UP.procKey(u.항목); g[k] = g[k] || { n: 0, 단가: num(u.단가) }; g[k].n += num(u.횟수) || 0; });
-      if (!Object.keys(g).length) (r.items || []).forEach((it) => { const k = UP.procKey(it.항목); g[k] = g[k] || { n: 0, 단가: '' }; g[k].n++; });
-      if (Object.keys(g).length) {
-        x.점검항목 = Object.entries(g).map(([k, v]) => { const def = CDOC_ITEMS.find((z) => z.k.test(k)); return { 본문명: def ? def.본문명 : k, 표명: def ? def.표명 : k, 횟수: v.n || 2, 점검시기: def ? def.점검시기 : '', 단가: '' }; });
-        drawItems();
-      }
-      toast('용역 정보를 채웠습니다 · 연면적·층수와 점검시기는 확인해 주세요');
-    } catch (err) { toast(err.message, 1); }
-    preview();
+    const cid = e.target.value; if (!cid) { doc.계약id = ''; drawLink(); preview(); return; }
+    try { await pull(cid); toast('용역 정보를 채웠습니다 · 연면적·층수와 점검시기는 확인해 주세요'); } catch (err) { toast(err.message, 1); }
+  };
+  // 계약서 → 용역: 저장 뒤 바뀔 내용을 먼저 보여 주고 확인하면 반영 (지우는 것은 없음)
+  const plan = () => last.d ? last.d.items.map((it, i) => ({ k: String(x.점검항목[i].공정 || '').trim(), 횟수: Number(it.횟수), 단가: Number(String(it.단가).replace(/,/g, '')) })) : [];
+  const sync = async () => {
+    if (!canSync || !doc.id || !last.d) return 'skip';
+    const pl = plan(); if (pl.some((z) => !z.k)) { toast('점검항목마다 「공정」 이름(예: 지보공)을 넣으면 용역에도 반영됩니다. 계약서만 저장했습니다.', 1); return 'skip'; }
+    const dry = await api('ctrSync', { id: doc.id, plan: pl, dry: true });
+    if (!dry.ops.length) { if (dry.notes.length) toast(dry.notes[0]); return 'same'; }
+    const go2 = await ask({ title: doc.계약id ? '용역 정보에도 반영할까요?' : '새 용역으로 등록할까요?', msg: dry.ops.join('\n') + (dry.notes.length ? '\n\n※ ' + dry.notes.join('\n※ ') : '') + '\n\n지우는 것은 없습니다. 「취소」하면 계약서만 저장됩니다.', ok: doc.계약id ? '용역에 반영' : '용역 등록' });
+    if (!go2) return 'no';
+    const r = await api('ctrSync', { id: doc.id, plan: pl });
+    invalidate(); LK = null; Object.assign(doc, r.link);
+    const d2 = (await api('doc', { id: doc.id })).doc; if (d2) doc.버전 = d2.버전;
+    toast(`용역에 반영했습니다 (${r.done.length}건)` + (r.notes.length ? ' · ' + r.notes[0] : ''));
+    return 'done';
   };
   const save = async (quiet) => {
     if (!String(x.공사명).trim()) throw new Error('공사명을 입력하세요.');
     const inp = input(), r = await api('saveDoc', { doc: { id: doc.id || undefined, 종류: '계약서', 일자: x.계약일 || today(), 현장명: (last.d && last.d.공사명) || String(x.공사명).trim(), 계약id: doc.계약id, 현장id: doc.현장id, 거래처id: doc.거래처id, 입력: inp }, ver: doc.버전 });
     invalidate(); const first = !doc.id; doc.id = r.doc.id; doc.버전 = r.doc.버전;
-    if (!quiet) toast('저장했습니다');
     if (first) { try { history.replaceState(history.state, '', '#cdoc?doc=' + encodeURIComponent(doc.id)); } catch (e) {} }
-    return r.doc;
+    let s2 = 'skip'; try { s2 = await sync(); } catch (e) { toast('계약서는 저장했지만 용역 반영은 못 했습니다: ' + e.message, 1); s2 = 'err'; }
+    if (!quiet && s2 !== 'done' && s2 !== 'err') toast('저장했습니다');
+    return s2;
   };
-  if ($('#cdSave')) $('#cdSave').onclick = async () => { try { const first = !doc.id; await save(); if (first) go('cdoc', { doc: doc.id }); } catch (e) { toast(e.message, 1); } };
+  if ($('#cdSave')) $('#cdSave').onclick = async () => { const b = $('#cdSave'); b.disabled = true; try { const s2 = await save(); go('cdoc', { doc: doc.id }); } catch (e) { toast(e.message, 1); } finally { b.disabled = false; } };
   $('#cdDown').onclick = async () => {
     preview(); if (last.errs.length) { toast(last.errs[0], 1); return; }
     const b = $('#cdDown'); b.disabled = true;
@@ -3686,7 +3737,8 @@ PAGES.cdoc = async (m, p) => {
   };
   if ($('#cdCopy')) $('#cdCopy').onclick = () => go('cdoc', { doc: doc.id, copy: 1 });
   if ($('#cdNew')) $('#cdNew').onclick = () => go('cdoc', {});
-  drawItems(); preview();
+  drawItems(); preview(); drawLink();
+  if (doc.계약id && !p.copy) { try { await pull(doc.계약id); } catch (e) { toast('연결된 용역을 읽지 못했습니다: ' + e.message, 1); } } // 열 때 용역(계약정보)의 지금 값을 반영
 };
 
 const LATER = {
@@ -3726,7 +3778,7 @@ async function start() {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 addEventListener('resize', () => { if (S.page === 'statement' && S._fitSheet) S._fitSheet(); });
 document.addEventListener('dblclick', (e) => { if (matchMedia('(max-width:760px)').matches) e.preventDefault(); }, { passive: false });
-const APP_VERSION = '2026-12-31a';
+const APP_VERSION = '2026-12-31b';
 (async () => { // GitHub 캐시 때문에 옛 화면이 열리면 새 버전으로 다시 엶
   try { const r = await fetch('version.json?_=' + Date.now(), { cache: 'no-store' }); const v = (await r.json()).v; const u = new URL(location.href); if (v && v !== APP_VERSION && u.searchParams.get('v') !== v) { u.searchParams.set('v', v); location.replace(u.toString()); } } catch (e) {}
 })();
