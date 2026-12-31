@@ -2,6 +2,21 @@
   "note": "배포 기록 (앱 「앱 정보」 화면과 CHANGELOG.md 의 원본). 배포할 때 맨 위에 한 항목을 추가하고 node scripts/changelog.js 로 CHANGELOG.md 를 다시 만든 뒤, 같은 커밋에 Git 태그(version)를 붙입니다.",
   "releases": [
     {
+      "version": "v1.4.1",
+      "date": "2026-12-31",
+      "build": "2026-12-31c",
+      "server": "2026-12-31b",
+      "changes": [
+        "모바일 계약서 작성: 점검항목 칸이 세로로 좁게 깨지던 문제 수정 (한 공정씩 카드로 표시)"
+      ],
+      "checks": [
+        "모바일(375px) 점검항목 칸 크기·가로 넘침 없음, PC 표 그대로",
+        "계약서 작성·용역 연동·전체 화면 38개 PC·모바일 시험 다시 통과"
+      ],
+      "unverified": [],
+      "db": null
+    },
+    {
       "version": "v1.4.0",
       "date": "2026-12-31",
       "build": "2026-12-31b",
