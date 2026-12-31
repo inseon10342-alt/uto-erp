@@ -10,7 +10,7 @@
  */
 
 // ===================== 설정 =====================
-const SERVER_VERSION = '2026-12-11c'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
+const SERVER_VERSION = '2026-12-31a'; // @uto-erp-server · GitHub server/VERSION 과 같게 맞춤
 const CFG = {
   DB_NAME: '업무관리 DB',
   SOURCE_NAME: '통합관리',          // 가져올 엑셀: 이 글자가 들어간 가장 최근 .xlsm (스크립트 속성 XLSM_FILE_ID 로 고정 가능)
@@ -962,7 +962,7 @@ function recentChanges_(n) {
 function counts_() { const o = {}; FROM_EXCEL.concat(['문서']).forEach((t) => { o[t] = live_(t).length; }); const cs = live_('계약'); o.진행계약 = cs.filter((c) => c.상태 === '진행중').length; o.완료계약 = cs.length - o.진행계약; return o; }
 function lookups_() {
   return { sites: live_('현장').map((s) => ({ id: s.id, n: s.현장명, 주소: s.주소 || '' })).sort((a, b) => a.n.localeCompare(b.n)),
-    partners: live_('거래처').map((p) => ({ id: p.id, n: p.거래처명, biz: p.사업자번호, 대표자: p.대표자, 주소: p.주소, 업태: p.업태, 종목: p.종목 })).sort((a, b) => a.n.localeCompare(b.n)),
+    partners: live_('거래처').map((p) => ({ id: p.id, n: p.거래처명, biz: p.사업자번호, 대표자: p.대표자, 주소: p.주소, 업태: p.업태, 종목: p.종목, 전화: p.전화 || '' })).sort((a, b) => a.n.localeCompare(b.n)),
     contracts: contractList_().map((c) => ({ id: c.id, n: c.계약명, 연도: c.연도, 현장id: c.현장id, 상태: c.상태, 시공사: c.시공사 })),
     items: live_('점검').reduce((o, x) => { (o[x.계약id] = o[x.계약id] || []).push(x.항목); return o; }, {}),
     tw: towerNames_(), company: company_() };
@@ -1046,14 +1046,23 @@ function saveDoc_(who, d, ver, issue) {
     if (cur && cur.상태 === '발행' && !issue) throw new Error('발행된 문서는 고칠 수 없습니다. 「복사해서 새로 작성」을 쓰세요.');
     if (cur && cur.상태 === '취소') throw new Error('취소된 문서는 고칠 수 없습니다. 「복사해서 새로 작성」을 쓰세요.');
     const kind = d.종류 || '거래명세서';
-    const calc = kind === '거래명세서' ? calcStatement_(d.lines) : { lines: [], 공급가: num_(d.공급가), 세액: num_(d.세액), 합계: num_(d.합계) };
-    const body = { lines: calc.lines, 거래처: d.거래처 || {}, 현장명: d.현장명 || '', 기타사항: d.기타사항 || '', 메모: d.메모 || '' };
+    // 계약서(정기안전점검 용역계약서 초안): 입력값만 저장해 다시 열고 복사 · 발행·번호 없음 · 금액은 VAT 별도 계약금액
+    const ctr = kind === '계약서' ? (d.입력 && typeof d.입력 === 'object' ? d.입력 : {}) : null;
+    if (ctr) {
+      if (issue) throw new Error('계약서는 발행하지 않습니다. 저장한 뒤 한글 파일로 내려받으세요.');
+      if (!String(ctr.공사명 || '').trim()) return { ok: false, code: 'invalid', msg: '공사명을 입력하세요.' };
+      if (JSON.stringify(ctr).length > 30000) return { ok: false, code: 'invalid', msg: '입력 내용이 너무 깁니다.' };
+    }
+    const calc = ctr ? { lines: [], 공급가: num_(ctr.계약금액), 세액: Math.round(num_(ctr.계약금액) * 0.1), 합계: num_(ctr.계약금액) + Math.round(num_(ctr.계약금액) * 0.1) }
+      : kind === '거래명세서' ? calcStatement_(d.lines) : { lines: [], 공급가: num_(d.공급가), 세액: num_(d.세액), 합계: num_(d.합계) };
+    const body = ctr ? { 현장명: String(d.현장명 || ctr.공사명).trim(), 입력: ctr, 메모: d.메모 || '' } : { lines: calc.lines, 거래처: d.거래처 || {}, 현장명: d.현장명 || '', 기타사항: d.기타사항 || '', 메모: d.메모 || '' };
     const bill = d.청구id ? live_('청구').find((x) => x.id === d.청구id) : null;
     if (d.청구id && !bill) return { ok: false, code: 'invalid', msg: '연결할 세금계산서를 찾지 못했습니다.' };
     if (bill) body.청구 = billSnap_(bill); // 연결 당시 계산서 값 (나중에 계산서가 바뀌면 「계산서와 다름」으로 알림)
     const next = Object.assign({}, cur ? clean_(cur) : {}, { 종류: kind, 계약id: d.계약id || '', 현장id: d.현장id || '', 거래처id: d.거래처id || '', 일자: d.일자 || today_(), 제목: d.제목 || '',
       내용: JSON.stringify(body), 공급가: calc.공급가, 세액: calc.세액, 합계: calc.합계, 청구id: bill ? bill.id : '' });
-    if (!next.거래처id && !(body.거래처 && body.거래처.거래처명)) return { ok: false, code: 'invalid', msg: '거래처를 고르세요.' };
+    if (ctr) next.제목 = body.현장명 + ' 정기안전점검 용역';
+    if (!ctr && !next.거래처id && !(body.거래처 && body.거래처.거래처명)) return { ok: false, code: 'invalid', msg: '거래처를 고르세요.' };
     if (!calc.lines.length && kind === '거래명세서') return { ok: false, code: 'invalid', msg: '품목을 한 줄 이상 입력하세요.' };
     if (!cur) { next.id = newId_('문서'); next.작성자 = who.user.email; next.상태 = '임시저장'; }
     if (issue && next.상태 !== '발행') { next.상태 = '발행'; next.번호 = nextNo_(kind, String(next.일자).slice(0, 4)); }
